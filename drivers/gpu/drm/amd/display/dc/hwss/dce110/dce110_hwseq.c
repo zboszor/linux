@@ -1337,18 +1337,20 @@ void dce110_blank_stream(struct pipe_ctx *pipe_ctx)
 
 void dce110_set_avmute(struct pipe_ctx *pipe_ctx, bool enable)
 {
+	struct dc *dc;
+
 	if (pipe_ctx == NULL || pipe_ctx->stream_res.stream_enc == NULL)
 		return;
 
 	if (dc_is_hdmi_signal(pipe_ctx->stream->signal)) {
+		dc = pipe_ctx->stream->ctx->dc;
 		pipe_ctx->stream_res.stream_enc->funcs->set_avmute(pipe_ctx->stream_res.stream_enc, enable);
 
-		/* Wait for three frames to make sure AV mute is sent out.
-		 * Some HDMI sinks need additional GCP packets to properly
-		 * process the mute state, especially after link re-establishment
-		 * with HDMI 2.0 scrambling enabled.
+		/* Wait three frames for AVMUTE to propagate. DCE 8.3 also waits
+		 * after unmuting to allow the GCP state to reach the sink.
 		 */
-		if (enable && pipe_ctx->stream_res.tg &&
+		if ((enable || dc->ctx->dce_version == DCE_VERSION_8_3) &&
+		    pipe_ctx->stream_res.tg &&
 		    pipe_ctx->stream_res.tg->funcs->is_tg_enabled &&
 		    pipe_ctx->stream_res.tg->funcs->wait_for_state &&
 		    pipe_ctx->stream_res.tg->funcs->is_tg_enabled(pipe_ctx->stream_res.tg)) {
