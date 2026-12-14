@@ -1268,6 +1268,18 @@ STATIC_IFN_KUNIT bool are_sinks_equal(const struct dc_sink *sink1, const struct 
 }
 EXPORT_IF_KUNIT(are_sinks_equal);
 
+STATIC_IFN_KUNIT bool amdgpu_dm_restore_link_state_if_sink_unchanged(
+	struct dc_link *link, const struct dc_sink *prev_sink,
+	bool prev_link_state_valid)
+{
+	if (!are_sinks_equal(link->local_sink, prev_sink))
+		return false;
+
+	link->link_state_valid = prev_link_state_valid;
+	return true;
+}
+EXPORT_IF_KUNIT(amdgpu_dm_restore_link_state_if_sink_unchanged);
+
 
 /**
  * DOC: amdgpu_dm_hdmi_hpd_debounce_work
@@ -1306,19 +1318,17 @@ void amdgpu_dm_hdmi_hpd_debounce_work(struct work_struct *work)
 			reallow_idle = true;
 		}
 		ret = dc_link_detect(aconnector->dc_link, DETECT_REASON_HPD);
+		if (ret)
+			fake_reconnect = amdgpu_dm_restore_link_state_if_sink_unchanged(
+				aconnector->dc_link, aconnector->hdmi_prev_sink,
+				aconnector->hdmi_prev_link_state_valid);
 	}
 
 	if (ret) {
 		/* Apply workaround delay for certain panels */
 		amdgpu_dm_apply_delay_after_dpcd_poweroff(adev, aconnector->dc_sink);
-		/* Compare sinks to determine if this was a spontaneous HPD toggle */
-		if (are_sinks_equal(aconnector->dc_link->local_sink, aconnector->hdmi_prev_sink)) {
-			/*
-			 * Sinks match - this was a spontaneous HDMI HPD toggle.
-			 */
-			drm_dbg_kms(dev, "HDMI HPD: Sink unchanged after debounce, internal re-enable\n");
-			fake_reconnect = true;
-		}
+		if (fake_reconnect)
+			drm_dbg_kms(dev, "HDMI HPD: Sink unchanged after debounce, preserving link state\n");
 
 		/* Update connector state */
 		amdgpu_dm_update_connector_after_detect(aconnector);
@@ -1337,6 +1347,7 @@ void amdgpu_dm_hdmi_hpd_debounce_work(struct work_struct *work)
 		dc_sink_release(aconnector->hdmi_prev_sink);
 		aconnector->hdmi_prev_sink = NULL;
 	}
+	aconnector->hdmi_prev_link_state_valid = false;
 
 	scoped_guard(mutex, &adev->dm.dc_lock) {
 		if (reallow_idle && dc->caps.ips_support)
@@ -1411,6 +1422,10 @@ STATIC_IFN_KUNIT void handle_hpd_irq_helper(struct amdgpu_dm_connector *aconnect
 		aconnector->hdmi_prev_sink = aconnector->dc_link->local_sink;
 		if (aconnector->hdmi_prev_sink)
 			dc_sink_retain(aconnector->hdmi_prev_sink);
+		scoped_guard(mutex, &adev->dm.dc_lock) {
+			aconnector->hdmi_prev_link_state_valid =
+				aconnector->dc_link->link_state_valid;
+		}
 
 		/* Schedule delayed detection. */
 		if (mod_delayed_work(system_percpu_wq,
