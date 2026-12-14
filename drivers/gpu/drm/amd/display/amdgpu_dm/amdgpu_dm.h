@@ -65,6 +65,11 @@ enum amd_vsdb_panel_type {
  */
 #define AMDGPU_DM_MAX_HDMI_HPD_DEBOUNCE_MS 5000
 /*
+ * HPD debounce delay used for sinks with DRM_EDID_QUIRK_HDMI_HPD_PULSE when
+ * the module parameter is not set
+ */
+#define AMDGPU_DM_HDMI_HPD_QUIRK_DEBOUNCE_MS 2000
+/*
 #include "include/amdgpu_dal_power_if.h"
 #include "amdgpu_dm_irq.h"
 */

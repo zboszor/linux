@@ -45,6 +45,7 @@
 #include "ivsrcid/dcn/irqsrcs_dcn_1_0.h"
 #include "modules/inc/mod_freesync.h"
 #include <drm/drm_vblank.h>
+#include <drm/drm_edid.h>
 
 /**
  * DOC: overview
@@ -1367,6 +1368,7 @@ STATIC_IFN_KUNIT void handle_hpd_irq_helper(struct amdgpu_dm_connector *aconnect
 	struct dc *dc = aconnector->dc_link->ctx->dc;
 	bool ret = false;
 	bool debounce_required = false;
+	unsigned int debounce_delay_ms;
 
 	if (adev->dm.disable_hpd_irq)
 		return;
@@ -1392,7 +1394,12 @@ STATIC_IFN_KUNIT void handle_hpd_irq_helper(struct amdgpu_dm_connector *aconnect
 	/*
 	 * Check for HDMI disconnect with debounce enabled.
 	 */
-	debounce_required = (aconnector->hdmi_hpd_debounce_delay_ms > 0 &&
+	debounce_delay_ms = aconnector->hdmi_hpd_debounce_delay_ms;
+	if (!debounce_delay_ms &&
+	    drm_edid_has_quirk(connector, DRM_EDID_QUIRK_HDMI_HPD_PULSE))
+		debounce_delay_ms = AMDGPU_DM_HDMI_HPD_QUIRK_DEBOUNCE_MS;
+
+	debounce_required = (debounce_delay_ms > 0 &&
 			      dc_is_hdmi_signal(aconnector->dc_link->connector_signal) &&
 			      new_connection_type == dc_connection_none &&
 			      aconnector->dc_link->local_sink != NULL);
@@ -1414,7 +1421,7 @@ STATIC_IFN_KUNIT void handle_hpd_irq_helper(struct amdgpu_dm_connector *aconnect
 		 * HDMI signals from physical unplugs.
 		 */
 		drm_dbg_kms(dev, "HDMI HPD: Disconnect detected, scheduling debounce work (%u ms)\n",
-			    aconnector->hdmi_hpd_debounce_delay_ms);
+			    debounce_delay_ms);
 
 		/* Cache the current sink for later comparison */
 		if (aconnector->hdmi_prev_sink)
@@ -1430,7 +1437,7 @@ STATIC_IFN_KUNIT void handle_hpd_irq_helper(struct amdgpu_dm_connector *aconnect
 		/* Schedule delayed detection. */
 		if (mod_delayed_work(system_percpu_wq,
 				 &aconnector->hdmi_hpd_debounce_work,
-				 msecs_to_jiffies(aconnector->hdmi_hpd_debounce_delay_ms)))
+				 msecs_to_jiffies(debounce_delay_ms)))
 			drm_dbg_kms(dev, "HDMI HPD: Re-scheduled debounce work\n");
 
 	} else {
