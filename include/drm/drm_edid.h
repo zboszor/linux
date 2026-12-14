@@ -113,6 +113,13 @@ enum drm_edid_quirk {
 	/* Do a dummy read before DPCD accesses, to prevent corruption. */
 	DRM_EDID_QUIRK_DP_DPCD_PROBE,
 
+	/*
+	 * HDMI sink pulses HPD low for ~1.3s shortly after receiving TMDS.
+	 * Tearing the link down in response makes it pulse again, so the
+	 * disconnect should be debounced.
+	 */
+	DRM_EDID_QUIRK_HDMI_HPD_PULSE,
+
 	DRM_EDID_QUIRK_NUM,
 };
 

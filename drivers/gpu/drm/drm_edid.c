@@ -283,6 +283,10 @@ static const struct edid_quirk {
 
 	/* HP ZR24w DP AUX DPCD access requires probing to prevent corruption. */
 	EDID_QUIRK('H', 'W', 'P', 0x2869, BIT(DRM_EDID_QUIRK_DP_DPCD_PROBE)),
+
+	/* These TVs pulse HPD low shortly after TMDS is enabled. */
+	EDID_QUIRK('S', 'A', 'M', 0x7aa1, BIT(DRM_EDID_QUIRK_HDMI_HPD_PULSE)),
+	EDID_QUIRK('T', 'C', 'L', 0x2875, BIT(DRM_EDID_QUIRK_HDMI_HPD_PULSE)),
 };
 
 /*
