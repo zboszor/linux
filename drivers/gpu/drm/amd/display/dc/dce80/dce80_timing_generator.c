@@ -221,6 +221,7 @@ static const struct timing_generator_funcs dce80_tg_funcs = {
 			dce110_timing_generator_set_static_screen_control,
 		.set_test_pattern = dce110_timing_generator_set_test_pattern,
 		.arm_vert_intr = dce110_arm_vert_intr,
+		.is_tg_enabled = dce110_timing_generator_is_tg_enabled,
 
 		/* DCE8.0 overrides */
 		.enable_advanced_request =
