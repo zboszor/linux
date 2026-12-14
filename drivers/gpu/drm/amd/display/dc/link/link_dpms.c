@@ -1920,6 +1920,12 @@ static void enable_link_hdmi(struct pipe_ctx *pipe_ctx)
 	if (dc_is_hdmi_tmds_signal(pipe_ctx->stream->signal) || dc_is_dvi_signal(pipe_ctx->stream->signal))
 		link_hwss->setup_stream_encoder(pipe_ctx);
 
+	if (stream->signal == SIGNAL_TYPE_HDMI_TYPE_A &&
+	    pipe_ctx->stream_res.stream_enc && pipe_ctx->stream_res.tg)
+		dm_helpers_log_dce8_hdmi_state(stream->ctx, pipe_ctx->stream_res.stream_enc->id,
+					       pipe_ctx->stream_res.tg->inst,
+					       "DC pre-transmitter");
+
 	dc->hwss.enable_tmds_link_output(
 			link,
 			&pipe_ctx->link_res,

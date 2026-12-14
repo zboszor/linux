@@ -2149,6 +2149,9 @@ static enum bp_result set_crtc_timing_v1(
 		params.susModeMiscInfo.usAccess =
 				cpu_to_le16(le16_to_cpu(params.susModeMiscInfo.usAccess) | ATOM_DOUBLE_CLOCK_MODE);
 
+	DRM_DEBUG_KMS("DC AtomBIOS command SetCRTC_Timing v1, CRTC %u\n",
+		      bp_params->controller_id);
+
 	if (EXEC_BIOS_CMD_TABLE(SetCRTC_Timing, params))
 		result = BP_RESULT_OK;
 
@@ -2229,6 +2232,9 @@ static enum bp_result set_crtc_using_dtd_timing_v3(
 	if (bp_params->flags.HORZ_COUNT_BY_TWO)
 		params.susModeMiscInfo.usAccess =
 				cpu_to_le16(le16_to_cpu(params.susModeMiscInfo.usAccess) | ATOM_DOUBLE_CLOCK_MODE);
+
+	DRM_DEBUG_KMS("DC AtomBIOS command SetCRTC_UsingDTDTiming v3, CRTC %u\n",
+		      bp_params->controller_id);
 
 	if (EXEC_BIOS_CMD_TABLE(SetCRTC_UsingDTDTiming, params))
 		result = BP_RESULT_OK;

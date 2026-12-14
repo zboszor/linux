@@ -82,6 +82,64 @@ static const uint32_t dig_offsets[] = {
 	(0x13830 - 0x7030) >> 2,
 };
 
+void dce_v8_0_log_hdmi_state(struct amdgpu_device *adev, int dig, int crtc,
+			     const char *phase)
+{
+	u32 dig_offset, crtc_offset;
+
+	if (!drm_debug_enabled(DRM_UT_KMS) ||
+	    (adev->asic_type != CHIP_KABINI && adev->asic_type != CHIP_MULLINS) ||
+	    dig < 0 || dig >= ARRAY_SIZE(dig_offsets) ||
+	    crtc < 0 || crtc >= ARRAY_SIZE(crtc_offsets))
+		return;
+
+	dig_offset = dig_offsets[dig];
+	crtc_offset = crtc_offsets[crtc];
+	DRM_DEBUG_KMS("DCE8 HDMI %s dig=%d GENERIC=%08x/%08x AFMT_VBI=%08x AFMT_INFO=%08x\n",
+		      phase, dig,
+		      RREG32(mmHDMI_GENERIC_PACKET_CONTROL0 + dig_offset),
+		      RREG32(mmHDMI_GENERIC_PACKET_CONTROL1 + dig_offset),
+		      RREG32(mmAFMT_VBI_PACKET_CONTROL + dig_offset),
+		      RREG32(mmAFMT_INFOFRAME_CONTROL0 + dig_offset));
+	DRM_DEBUG_KMS("DCE8 HDMI %s dig=%d audio HDMI=%08x ACR=%08x AFMT=%08x/%08x SRC=%08x\n",
+		      phase, dig, RREG32(mmHDMI_AUDIO_PACKET_CONTROL + dig_offset),
+		      RREG32(mmHDMI_ACR_PACKET_CONTROL + dig_offset),
+		      RREG32(mmAFMT_AUDIO_PACKET_CONTROL + dig_offset),
+		      RREG32(mmAFMT_AUDIO_PACKET_CONTROL2 + dig_offset),
+		      RREG32(mmAFMT_AUDIO_SRC_CONTROL + dig_offset));
+	DRM_DEBUG_KMS("DCE8 HDMI %s dig=%d ACR 32=%08x/%08x 44=%08x/%08x 48=%08x/%08x\n",
+		      phase, dig, RREG32(mmHDMI_ACR_32_0 + dig_offset),
+		      RREG32(mmHDMI_ACR_32_1 + dig_offset),
+		      RREG32(mmHDMI_ACR_44_0 + dig_offset),
+		      RREG32(mmHDMI_ACR_44_1 + dig_offset),
+		      RREG32(mmHDMI_ACR_48_0 + dig_offset),
+		      RREG32(mmHDMI_ACR_48_1 + dig_offset));
+	DRM_DEBUG_KMS("DCE8 HDMI %s d=%d 60958=%08x/%08x/%08x CRC=%08x RAMP=%08x/%08x/%08x/%08x\n",
+		      phase, dig, RREG32(mmAFMT_60958_0 + dig_offset),
+		      RREG32(mmAFMT_60958_1 + dig_offset),
+		      RREG32(mmAFMT_60958_2 + dig_offset),
+		      RREG32(mmAFMT_AUDIO_CRC_CONTROL + dig_offset),
+		      RREG32(mmAFMT_RAMP_CONTROL0 + dig_offset),
+		      RREG32(mmAFMT_RAMP_CONTROL1 + dig_offset),
+		      RREG32(mmAFMT_RAMP_CONTROL2 + dig_offset),
+		      RREG32(mmAFMT_RAMP_CONTROL3 + dig_offset));
+	DRM_DEBUG_KMS("DCE8 HDMI %s crtc=%d FMT CONTROL=%08x DEPTH=%08x CLAMP=%08x EXP=%08x\n",
+		      phase, crtc, RREG32(mmFMT_CONTROL + crtc_offset),
+		      RREG32(mmFMT_BIT_DEPTH_CONTROL + crtc_offset),
+		      RREG32(mmFMT_CLAMP_CNTL + crtc_offset),
+		      RREG32(mmFMT_DYNAMIC_EXP_CNTL + crtc_offset));
+	DRM_DEBUG_KMS("DCE8 HDMI %s crtc=%d CRTC=%08x BLANK=%08x DOUBLE_BUFFER=%08x BLACK=%08x\n",
+		      phase, crtc, RREG32(mmCRTC_CONTROL + crtc_offset),
+		      RREG32(mmCRTC_BLANK_CONTROL + crtc_offset),
+		      RREG32(mmCRTC_DOUBLE_BUFFER_CONTROL + crtc_offset),
+		      RREG32(mmCRTC_BLACK_COLOR + crtc_offset));
+	DRM_DEBUG_KMS("DCE8 HDMI %s crtc=%d UPDATE_LOCK=%08x MASTER_LOCK=%08x MASTER_MODE=%08x\n",
+		      phase, crtc,
+		      RREG32(mmCRTC_UPDATE_LOCK + crtc_offset),
+		      RREG32(mmMASTER_UPDATE_LOCK + crtc_offset),
+		      RREG32(mmMASTER_UPDATE_MODE + crtc_offset));
+}
+
 static const struct {
 	uint32_t	reg;
 	uint32_t	vblank;
@@ -1656,6 +1714,23 @@ static void dce_v8_0_afmt_setmode(struct drm_encoder *encoder,
 	/* Only enable audio if the display supports it */
 	if (connector->display_info.has_audio)
 		dce_v8_0_audio_enable(adev, dig->afmt->pin, true);
+
+	DRM_DEBUG_KMS("legacy DCE8 HDMI packets: AVI=%08x/%08x/%08x/%08x "
+		      "INFOFRAME_CONTROL=%08x/%08x VBI_CONTROL=%08x HDMI_CONTROL=%08x\n",
+		      RREG32(mmAFMT_AVI_INFO0 + offset),
+		      RREG32(mmAFMT_AVI_INFO1 + offset),
+		      RREG32(mmAFMT_AVI_INFO2 + offset),
+		      RREG32(mmAFMT_AVI_INFO3 + offset),
+		      RREG32(mmHDMI_INFOFRAME_CONTROL0 + offset),
+		      RREG32(mmHDMI_INFOFRAME_CONTROL1 + offset),
+		      RREG32(mmHDMI_VBI_PACKET_CONTROL + offset),
+		      RREG32(mmHDMI_CONTROL + offset));
+	DRM_DEBUG_KMS("legacy DCE8 HDMI GC before enable: %08x\n",
+		      RREG32(mmHDMI_GC + offset));
+	if (encoder->crtc)
+		dce_v8_0_log_hdmi_state(adev, dig->dig_encoder,
+					to_amdgpu_crtc(encoder->crtc)->crtc_id,
+					"legacy packets-programmed");
 }
 
 static void dce_v8_0_afmt_enable(struct drm_encoder *encoder, bool enable)
@@ -2498,9 +2573,22 @@ static int dce_v8_0_crtc_mode_set(struct drm_crtc *crtc,
 				  int x, int y, struct drm_framebuffer *old_fb)
 {
 	struct amdgpu_crtc *amdgpu_crtc = to_amdgpu_crtc(crtc);
+	struct amdgpu_device *adev = drm_to_adev(crtc->dev);
 
 	if (!amdgpu_crtc->adjusted_clock)
 		return -EINVAL;
+
+	DRM_DEBUG_KMS("legacy DCE8 CRTC %u modeset: request=%dx%d clock=%d kHz, "
+		      "adjusted=%dx%d clock=%d kHz htotal=%d vtotal=%d "
+		      "hsync=%d-%d vsync=%d-%d flags=0x%x PLL=%d PLL clock=%u kHz bpc=%d\n",
+		      crtc->base.id, mode->hdisplay, mode->vdisplay, mode->clock,
+		      adjusted_mode->crtc_hdisplay, adjusted_mode->crtc_vdisplay,
+		      adjusted_mode->clock, adjusted_mode->crtc_htotal,
+		      adjusted_mode->crtc_vtotal, adjusted_mode->crtc_hsync_start,
+		      adjusted_mode->crtc_hsync_end, adjusted_mode->crtc_vsync_start,
+		      adjusted_mode->crtc_vsync_end, adjusted_mode->flags,
+		      amdgpu_crtc->pll_id, amdgpu_crtc->adjusted_clock,
+		      amdgpu_crtc->bpc);
 
 	amdgpu_atombios_crtc_set_pll(crtc, adjusted_mode);
 	amdgpu_atombios_crtc_set_dtd_timing(crtc, adjusted_mode);
@@ -2510,6 +2598,20 @@ static int dce_v8_0_crtc_mode_set(struct drm_crtc *crtc,
 	dce_v8_0_cursor_reset(crtc);
 	/* update the hw version fpr dpm */
 	amdgpu_crtc->hw_mode = *adjusted_mode;
+
+	DRM_DEBUG_KMS("legacy DCE8 CRTC %u timing regs: H_TOTAL=%08x H_SYNC_A=%08x "
+		      "H_SYNC_A_CNTL=%08x H_BLANK=%08x V_TOTAL=%08x "
+		      "V_SYNC_A=%08x V_SYNC_A_CNTL=%08x V_BLANK=%08x CONTROL=%08x\n",
+		      amdgpu_crtc->crtc_id,
+		      RREG32(mmCRTC_H_TOTAL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_H_SYNC_A + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_H_SYNC_A_CNTL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_H_BLANK_START_END + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_TOTAL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_SYNC_A + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_SYNC_A_CNTL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_BLANK_START_END + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_CONTROL + crtc_offsets[amdgpu_crtc->crtc_id]));
 
 	return 0;
 }
@@ -3254,9 +3356,32 @@ static void dce_v8_0_encoder_commit(struct drm_encoder *encoder)
 {
 	struct drm_device *dev = encoder->dev;
 	struct amdgpu_device *adev = drm_to_adev(dev);
+	struct amdgpu_encoder *amdgpu_encoder = to_amdgpu_encoder(encoder);
+	struct amdgpu_encoder_atom_dig *dig = amdgpu_encoder->enc_priv;
 
 	/* need to call this here as we need the crtc set up */
 	amdgpu_atombios_encoder_dpms(encoder, DRM_MODE_DPMS_ON);
+	if (dig && dig->dig_encoder >= 0 &&
+	    dig->dig_encoder < ARRAY_SIZE(dig_offsets)) {
+		u32 offset = dig_offsets[dig->dig_encoder];
+
+		DRM_DEBUG_KMS("legacy DCE8 DIG enable state: engine=%d "
+			      "BE_EN_CNTL=0x%08x BE_CNTL=0x%08x "
+			      "FE_CNTL=0x%08x HDMI_CONTROL=0x%08x HDMI_STATUS=0x%08x\n",
+			      dig->dig_encoder,
+			      RREG32(mmDIG0_DIG_BE_EN_CNTL + offset),
+			      RREG32(mmDIG0_DIG_BE_CNTL + offset),
+			      RREG32(mmDIG0_DIG_FE_CNTL + offset),
+			      RREG32(mmDIG0_HDMI_CONTROL + offset),
+			      RREG32(mmDIG0_HDMI_STATUS + offset));
+		DRM_DEBUG_KMS("legacy DCE8 HDMI GC after enable: %08x\n",
+			      RREG32(mmHDMI_GC + offset));
+		if (encoder->crtc &&
+		    amdgpu_atombios_encoder_get_encoder_mode(encoder) == ATOM_ENCODER_MODE_HDMI)
+			dce_v8_0_log_hdmi_state(adev, dig->dig_encoder,
+						to_amdgpu_crtc(encoder->crtc)->crtc_id,
+						"legacy transmitter-enabled");
+	}
 	amdgpu_atombios_scratch_regs_lock(adev, false);
 }
 

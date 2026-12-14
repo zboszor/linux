@@ -352,9 +352,18 @@ bool link_query_ddc_data(
 		(read_size + payload_size - 1) / payload_size;
 
 	uint32_t payloads_num = write_payloads + read_payloads;
+	bool trace_scdc = ddc->link && address == HDMI_SCDC_ADDRESS &&
+		ddc->ctx->dce_version == DCE_VERSION_8_3 &&
+		ddc->ctx->dce_legacy_pgm && drm_debug_enabled(DRM_UT_KMS);
 
 	if (!payloads_num)
 		return false;
+
+	if (trace_scdc)
+		DRM_DEBUG_KMS("DCE8 SCDC begin link=%u wlen=%u rlen=%u offset=%d value=%d\n",
+			      ddc->link->link_index, write_size, read_size,
+			      write_size ? write_buf[0] : -1,
+			      write_size > 1 ? write_buf[1] : -1);
 
 	if (link_is_in_aux_transaction_mode(ddc)) {
 		struct aux_payload payload;
@@ -392,8 +401,10 @@ bool link_query_ddc_data(
 		struct i2c_command command = {0};
 		struct i2c_payloads payloads;
 
-		if (!i2c_payloads_create(ddc->ctx, &payloads, payloads_num))
-			return false;
+		if (!i2c_payloads_create(ddc->ctx, &payloads, payloads_num)) {
+			success = false;
+			goto done;
+		}
 
 		command.payloads = i2c_payloads_get(&payloads);
 		command.number_of_payloads = 0;
@@ -416,6 +427,11 @@ bool link_query_ddc_data(
 		i2c_payloads_destroy(&payloads);
 	}
 
+done:
+	if (trace_scdc)
+		DRM_DEBUG_KMS("DCE8 SCDC end link=%u success=%d read_value=%d\n",
+			      ddc->link->link_index, success,
+			      success && read_size ? read_buf[0] : -1);
 	return success;
 }
 
@@ -572,6 +588,7 @@ void write_scdc_data(struct ddc_service *ddc_service,
 		uint32_t pix_clk,
 		bool lte_340_scramble)
 {
+	const struct dc_sink *sink = ddc_service->link->local_sink;
 	bool over_340_mhz = pix_clk > 340000 ? 1 : 0;
 	uint8_t slave_address = HDMI_SCDC_ADDRESS;
 	uint8_t offset = HDMI_SCDC_SINK_VERSION;
@@ -579,10 +596,16 @@ void write_scdc_data(struct ddc_service *ddc_service,
 	uint8_t write_buffer[2] = {0};
 	/*Lower than 340 Scramble bit from SCDC caps*/
 
-	if (ddc_service->link->local_sink &&
-		(ddc_service->link->local_sink->edid_caps.panel_patch.skip_scdc_overwrite ||
-		!ddc_service->link->local_sink->edid_caps.scdc_present))
+	if (sink && (sink->edid_caps.panel_patch.skip_scdc_overwrite ||
+		     !sink->edid_caps.scdc_present)) {
+		if (ddc_service->ctx->dce_version == DCE_VERSION_8_3 &&
+		    ddc_service->ctx->dce_legacy_pgm)
+			DRM_DEBUG_KMS("DCE8 SCDC write skipped link=%u quirk=%d present=%d\n",
+				      ddc_service->link->link_index,
+				      sink->edid_caps.panel_patch.skip_scdc_overwrite,
+				      sink->edid_caps.scdc_present);
 		return;
+	}
 	hdmi_frl_LTS_clear_Link_Setting(ddc_service);
 	hdmi_frl_LTS_clear_Update_flag(ddc_service);
 
@@ -616,8 +639,13 @@ void read_scdc_data(struct ddc_service *ddc_service)
 	uint8_t tmds_config = 0;
 
 	if (ddc_service->link->local_sink &&
-		ddc_service->link->local_sink->edid_caps.panel_patch.skip_scdc_overwrite)
+		ddc_service->link->local_sink->edid_caps.panel_patch.skip_scdc_overwrite) {
+		if (ddc_service->ctx->dce_version == DCE_VERSION_8_3 &&
+		    ddc_service->ctx->dce_legacy_pgm)
+			DRM_DEBUG_KMS("DCE8 SCDC read skipped link=%u quirk=1\n",
+				      ddc_service->link->link_index);
 		return;
+	}
 
 	link_query_ddc_data(ddc_service, slave_address, &offset,
 			sizeof(offset), &tmds_config, sizeof(tmds_config));

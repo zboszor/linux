@@ -39,6 +39,9 @@ struct aux_payload;
 enum aux_return_code_type;
 enum set_config_status;
 
+void dm_helpers_log_dce8_hdmi_state(struct dc_context *ctx, int dig, int crtc,
+				    const char *phase);
+
 /*
  * Allocate memory accessible by the GPU
  *

@@ -31,5 +31,7 @@ extern const struct amdgpu_ip_block_version dce_v8_3_ip_block;
 extern const struct amdgpu_ip_block_version dce_v8_5_ip_block;
 
 void dce_v8_0_disable_dce(struct amdgpu_device *adev);
+void dce_v8_0_log_hdmi_state(struct amdgpu_device *adev, int dig, int crtc,
+			     const char *phase);
 
 #endif

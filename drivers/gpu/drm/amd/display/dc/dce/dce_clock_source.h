@@ -36,6 +36,9 @@
 
 #define CS_COMMON_REG_LIST_DCE_80(id) \
 		SRI(RESYNC_CNTL, PIXCLK, id), \
+		SRI(PLL_REF_DIV, DCCG_PLL, id), \
+		SRI(PLL_FB_DIV, DCCG_PLL, id), \
+		SRI(PLL_POST_DIV, DCCG_PLL, id), \
 		SRI(PLL_CNTL, DCCG_PLL, id)
 
 #define CS_COMMON_REG_LIST_DCE_112(id) \
@@ -247,6 +250,9 @@ struct dce110_clk_src_mask {
 struct dce110_clk_src_regs {
 	uint32_t RESYNC_CNTL;
 	uint32_t PIXCLK_RESYNC_CNTL;
+	uint32_t PLL_REF_DIV;
+	uint32_t PLL_FB_DIV;
+	uint32_t PLL_POST_DIV;
 	uint32_t PLL_CNTL;
 	uint32_t OTG_PIXEL_RATE_DIV;
 

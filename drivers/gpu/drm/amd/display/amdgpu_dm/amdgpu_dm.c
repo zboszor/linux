@@ -5385,6 +5385,113 @@ static void amdgpu_dm_atomic_commit_tail(struct drm_atomic_commit *state)
 			amdgpu_dm_commit_planes(state, dev, dm, crtc, wait_for_vblank);
 	}
 
+	for_each_new_crtc_in_state(state, crtc, new_crtc_state, j) {
+		struct dc_stream_status *stream_status;
+		struct stream_encoder *stream_enc;
+		struct link_encoder *link_enc;
+		struct pipe_ctx *pipe_ctx;
+		struct timing_generator *tg;
+		struct drm_plane *plane;
+		struct drm_plane_state *old_plane_state, *new_plane_state;
+		bool framebuffer_layout_changed = false;
+		uint32_t frame_count = 0;
+		unsigned int pipe_idx;
+
+		if (!new_crtc_state->active)
+			continue;
+
+		dm_new_crtc_state = to_dm_crtc_state(new_crtc_state);
+		if (!dm_new_crtc_state->stream ||
+		    dm_new_crtc_state->stream->signal != SIGNAL_TYPE_HDMI_TYPE_A)
+			continue;
+
+		if (new_crtc_state->planes_changed) {
+			for_each_oldnew_plane_in_state(state, plane, old_plane_state,
+						       new_plane_state, i) {
+				struct drm_framebuffer *old_fb = old_plane_state->fb;
+				struct drm_framebuffer *new_fb = new_plane_state->fb;
+
+				if ((old_plane_state->crtc != crtc &&
+				     new_plane_state->crtc != crtc) ||
+				    !old_fb || !new_fb)
+					continue;
+
+				if (old_fb->format->format != new_fb->format->format ||
+				    old_fb->modifier != new_fb->modifier ||
+				    old_fb->width != new_fb->width ||
+				    old_fb->height != new_fb->height ||
+				    old_fb->pitches[0] != new_fb->pitches[0]) {
+					framebuffer_layout_changed = true;
+					break;
+				}
+			}
+		}
+
+		if (!new_crtc_state->mode_changed &&
+		    !new_crtc_state->active_changed &&
+		    !new_crtc_state->connectors_changed &&
+		    !framebuffer_layout_changed)
+			continue;
+
+		stream_status = dc_stream_get_status(dm_new_crtc_state->stream);
+		if (!stream_status)
+			continue;
+
+		stream_enc = NULL;
+		link_enc = NULL;
+		pipe_ctx = NULL;
+		for (pipe_idx = 0; pipe_idx < dm->dc->res_pool->pipe_count; pipe_idx++) {
+			struct pipe_ctx *candidate =
+				&dm->dc->current_state->res_ctx.pipe_ctx[pipe_idx];
+
+			if (candidate->stream == dm_new_crtc_state->stream) {
+				pipe_ctx = candidate;
+				stream_enc = candidate->stream_res.stream_enc;
+				link_enc = dm_new_crtc_state->stream->link_enc;
+				if (!link_enc && dm_new_crtc_state->stream->link)
+					link_enc = dm_new_crtc_state->stream->link->link_enc;
+				break;
+			}
+		}
+
+		if (stream_enc && stream_enc->funcs &&
+		    stream_enc->funcs->log_hw_state) {
+			drm_dbg_kms(dev,
+				    "HDMI snapshot at atomic transition: crtc=%d engine=%d mode_changed=%d active_changed=%d connectors_changed=%d framebuffer_layout_changed=%d\n",
+				    to_amdgpu_crtc(crtc)->crtc_id, (int)stream_enc->id,
+				    new_crtc_state->mode_changed,
+				    new_crtc_state->active_changed,
+				    new_crtc_state->connectors_changed,
+				    framebuffer_layout_changed);
+			stream_enc->funcs->log_hw_state(stream_enc);
+
+			if (link_enc && link_enc->funcs &&
+			    link_enc->funcs->log_hw_state)
+				link_enc->funcs->log_hw_state(link_enc);
+
+			if (drm_debug_enabled(DRM_UT_KMS) && link_enc && link_enc->funcs &&
+			    link_enc->funcs->get_hpd_state &&
+			    dc_link_uses_ddc_polling(dm_new_crtc_state->stream->link))
+				drm_dbg_kms(dev, "DDC-only HDMI HPD diagnostic sample: %d\n",
+					    link_enc->funcs->get_hpd_state(link_enc));
+
+			tg = pipe_ctx ? pipe_ctx->stream_res.tg : NULL;
+			if (tg)
+				dm_helpers_log_dce8_hdmi_state(dm->dc->ctx, stream_enc->id,
+							       tg->inst, "DC atomic-complete");
+			if (tg && tg->funcs && tg->funcs->get_frame_count)
+				frame_count = tg->funcs->get_frame_count(tg);
+
+			drm_dbg_kms(dev,
+				    "DC transition state: link_valid=%d dpms_off=%d content_type=%d power_source=%d frame_count=%u\n",
+				    dm_new_crtc_state->stream->link->link_state_valid,
+				    dm_new_crtc_state->stream->dpms_off,
+				    dm_new_crtc_state->stream->content_type,
+				    dm->dc->current_state->power_source,
+				    frame_count);
+		}
+	}
+
 	/* Enable writeback */
 	for_each_new_connector_in_state(state, connector, new_con_state, i) {
 		struct dm_connector_state *dm_new_con_state = to_dm_connector_state(new_con_state);

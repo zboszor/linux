@@ -38,6 +38,7 @@
 
 #include "dm_services.h"
 #include "amdgpu.h"
+#include "dce_v8_0.h"
 #include "dc.h"
 #include "amdgpu_dm.h"
 #include "amdgpu_dm_irq.h"
@@ -54,6 +55,15 @@
 #define MCCS_SRC_ADDR	0x51
 #define MCCS_LENGTH_OFFSET 0x80
 #define MCCS_MAX_DATA_SIZE 0x20
+
+void dm_helpers_log_dce8_hdmi_state(struct dc_context *ctx, int dig, int crtc,
+				    const char *phase)
+{
+#if IS_ENABLED(CONFIG_DRM_AMDGPU_CIK)
+	if (ctx->dce_version == DCE_VERSION_8_3 && ctx->dce_legacy_pgm)
+		dce_v8_0_log_hdmi_state(ctx->driver_context, dig, crtc, phase);
+#endif
+}
 
 enum mccs_op_code {
 	MCCS_OP_CODE_VCP_REQUEST = 0x01,
