@@ -876,6 +876,7 @@ struct dc_context {
 
 	enum dce_environment dce_environment;
 	struct hw_asic_id asic_id;
+	bool dce_legacy_pgm;
 
 	/* todo: below should probably move to dc.  to facilitate removal
 	 * of AS we will store these here

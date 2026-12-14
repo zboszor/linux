@@ -174,6 +174,7 @@ int amdgpu_vm_fault_stop;
 int amdgpu_vm_update_mode = -1;
 int amdgpu_exp_hw_support;
 int amdgpu_dc = -1;
+bool amdgpu_dce_legacy_pgm;
 int amdgpu_sched_jobs = 32;
 int amdgpu_sched_hw_submission = 2;
 uint amdgpu_pcie_gen_cap;
@@ -477,6 +478,10 @@ module_param_named_unsafe(exp_hw_support, amdgpu_exp_hw_support, int, 0444);
  */
 MODULE_PARM_DESC(dc, "Display Core driver (1 = enable, 0 = disable, -1 = auto (default))");
 module_param_named(dc, amdgpu_dc, int, 0444);
+
+MODULE_PARM_DESC(dce_legacy_pgm,
+		 "Use DCE 8.x DC pixel clock/TMDS programming tweaks: PPLL1-only, HDMI SSC, reference divider, UNIPHY and HDMI packet generator changes (0 = original DC programming (default), 1 = enabled)");
+module_param_named(dce_legacy_pgm, amdgpu_dce_legacy_pgm, bool, 0444);
 
 /**
  * DOC: sched_jobs (int)

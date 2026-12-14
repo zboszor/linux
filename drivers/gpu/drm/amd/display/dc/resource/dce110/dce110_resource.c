@@ -903,7 +903,9 @@ static void get_pixel_clock_parameters(
 	/* TODO: un-hardcode*/
 	pixel_clk_params->requested_sym_clk = LINK_RATE_LOW *
 						LINK_RATE_REF_FREQ_IN_KHZ;
-	pixel_clk_params->flags.ENABLE_SS = 0;
+	pixel_clk_params->flags.ENABLE_SS =
+		(stream->signal == SIGNAL_TYPE_HDMI_TYPE_A) &&
+		stream->ctx->dce_legacy_pgm;
 	pixel_clk_params->color_depth =
 		stream->timing.display_color_depth;
 	pixel_clk_params->flags.DISPLAY_BLANKED = 1;

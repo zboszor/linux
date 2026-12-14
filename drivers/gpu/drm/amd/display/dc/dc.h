@@ -1366,6 +1366,7 @@ struct dc_init_data {
 
 	struct dc_config flags;
 	uint64_t log_mask;
+	bool dce_legacy_pgm;
 
 	struct dpcd_vendor_signature vendor_signature;
 	bool force_smu_not_present;

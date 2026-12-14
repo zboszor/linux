@@ -927,6 +927,7 @@ static bool dce80_construct(
 	unsigned int i;
 	struct dc_context *ctx = dc->ctx;
 	struct dc_bios *bp;
+	bool use_external_dp_clock;
 
 	ctx->dc_bios->regs = &bios_regs;
 
@@ -955,18 +956,30 @@ static bool dce80_construct(
 	 *************************************************/
 
 	bp = ctx->dc_bios;
+	use_external_dp_clock = bp->fw_info_valid &&
+		bp->fw_info.external_clock_source_frequency_for_dp != 0;
 
-	if (bp->fw_info_valid && bp->fw_info.external_clock_source_frequency_for_dp != 0) {
+	if (use_external_dp_clock) {
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_EXTERNAL, NULL, true);
 
-		pool->base.clock_sources[0] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0, &clk_src_regs[0], false);
-		pool->base.clock_sources[1] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[1], false);
-		pool->base.clock_sources[2] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2, &clk_src_regs[2], false);
-		pool->base.clk_src_count = 3;
+		if (ctx->dce_legacy_pgm) {
+			pool->base.clock_sources[0] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
+							  &clk_src_regs[1], false);
+			pool->base.clk_src_count = 1;
+		} else {
+			pool->base.clock_sources[0] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0,
+							  &clk_src_regs[0], false);
+			pool->base.clock_sources[1] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
+							  &clk_src_regs[1], false);
+			pool->base.clock_sources[2] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
+							  &clk_src_regs[2], false);
+			pool->base.clk_src_count = 3;
+		}
 
 	} else {
 		pool->base.dp_clock_source =
@@ -974,9 +987,14 @@ static bool dce80_construct(
 
 		pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[1], false);
-		pool->base.clock_sources[1] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2, &clk_src_regs[2], false);
-		pool->base.clk_src_count = 2;
+		if (ctx->dce_legacy_pgm) {
+			pool->base.clk_src_count = 1;
+		} else {
+			pool->base.clock_sources[1] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
+							  &clk_src_regs[2], false);
+			pool->base.clk_src_count = 2;
+		}
 	}
 
 	if (pool->base.dp_clock_source == NULL) {
@@ -1130,6 +1148,7 @@ static bool dce81_construct(
 	unsigned int i;
 	struct dc_context *ctx = dc->ctx;
 	struct dc_bios *bp;
+	bool use_external_dp_clock;
 
 	ctx->dc_bios->regs = &bios_regs;
 
@@ -1157,18 +1176,30 @@ static bool dce81_construct(
 	 *************************************************/
 
 	bp = ctx->dc_bios;
+	use_external_dp_clock = bp->fw_info_valid &&
+		bp->fw_info.external_clock_source_frequency_for_dp != 0;
 
-	if (bp->fw_info_valid && bp->fw_info.external_clock_source_frequency_for_dp != 0) {
+	if (use_external_dp_clock) {
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_EXTERNAL, NULL, true);
 
-		pool->base.clock_sources[0] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0, &clk_src_regs[0], false);
-		pool->base.clock_sources[1] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[1], false);
-		pool->base.clock_sources[2] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2, &clk_src_regs[2], false);
-		pool->base.clk_src_count = 3;
+		if (ctx->dce_legacy_pgm) {
+			pool->base.clock_sources[0] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
+							  &clk_src_regs[1], false);
+			pool->base.clk_src_count = 1;
+		} else {
+			pool->base.clock_sources[0] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0,
+							  &clk_src_regs[0], false);
+			pool->base.clock_sources[1] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
+							  &clk_src_regs[1], false);
+			pool->base.clock_sources[2] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
+							  &clk_src_regs[2], false);
+			pool->base.clk_src_count = 3;
+		}
 
 	} else {
 		pool->base.dp_clock_source =
@@ -1176,9 +1207,14 @@ static bool dce81_construct(
 
 		pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[1], false);
-		pool->base.clock_sources[1] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2, &clk_src_regs[2], false);
-		pool->base.clk_src_count = 2;
+		if (ctx->dce_legacy_pgm) {
+			pool->base.clk_src_count = 1;
+		} else {
+			pool->base.clock_sources[1] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
+							  &clk_src_regs[2], false);
+			pool->base.clk_src_count = 2;
+		}
 	}
 
 	if (pool->base.dp_clock_source == NULL) {
@@ -1332,6 +1368,7 @@ static bool dce83_construct(
 	unsigned int i;
 	struct dc_context *ctx = dc->ctx;
 	struct dc_bios *bp;
+	bool use_external_dp_clock;
 
 	ctx->dc_bios->regs = &bios_regs;
 
@@ -1359,23 +1396,40 @@ static bool dce83_construct(
 	 *************************************************/
 
 	bp = ctx->dc_bios;
+	use_external_dp_clock = bp->fw_info_valid &&
+		bp->fw_info.external_clock_source_frequency_for_dp != 0;
 
-	if (bp->fw_info_valid && bp->fw_info.external_clock_source_frequency_for_dp != 0) {
+	if (use_external_dp_clock) {
+
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_EXTERNAL, NULL, true);
 
-		pool->base.clock_sources[0] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[0], false);
-		pool->base.clock_sources[1] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2, &clk_src_regs[1], false);
-		pool->base.clk_src_count = 2;
+		if (ctx->dce_legacy_pgm) {
+			pool->base.clock_sources[0] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
+							  &clk_src_regs[0], false);
+			pool->base.clk_src_count = 1;
+		} else {
+			pool->base.clock_sources[0] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
+							  &clk_src_regs[0], false);
+			pool->base.clock_sources[1] =
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
+							  &clk_src_regs[1], false);
+			pool->base.clk_src_count = 2;
+		}
 
 	} else {
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[0], true);
 
 		pool->base.clock_sources[0] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2, &clk_src_regs[1], false);
+				dce80_clock_source_create(ctx, bp,
+					ctx->dce_legacy_pgm ?
+					CLOCK_SOURCE_ID_PLL1 : CLOCK_SOURCE_ID_PLL2,
+					ctx->dce_legacy_pgm ?
+					&clk_src_regs[0] : &clk_src_regs[1],
+					false);
 		pool->base.clk_src_count = 1;
 	}
 
