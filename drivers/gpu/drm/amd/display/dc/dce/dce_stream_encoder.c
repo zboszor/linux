@@ -570,7 +570,9 @@ static void dce110_stream_encoder_hdmi_set_stream_attribute(
 	/* setup HDMI engine */
 	if (!enc110->se_mask->HDMI_DATA_SCRAMBLE_EN) {
 		REG_UPDATE_3(HDMI_CONTROL,
-			HDMI_PACKET_GEN_VERSION, 1,
+			HDMI_PACKET_GEN_VERSION,
+			!(enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
+			  enc110->base.ctx->dce_legacy_pgm),
 			HDMI_KEEPOUT_MODE, 1,
 			HDMI_DEEP_COLOR_ENABLE, 0);
 	} else if (enc110->regs->DIG_FE_CNTL) {
@@ -658,6 +660,9 @@ static void dce110_stream_encoder_hdmi_set_stream_attribute(
 
 	REG_UPDATE(HDMI_GC, HDMI_GC_AVMUTE, 0);
 
+	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
+	    enc110->base.ctx->dce_legacy_pgm)
+		REG_UPDATE(DIG_FE_CNTL, DIG_STEREOSYNC_GATE_EN, 0);
 }
 
 /* setup stream encoder in dvi mode */

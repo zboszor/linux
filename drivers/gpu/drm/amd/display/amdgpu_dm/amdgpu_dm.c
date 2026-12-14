@@ -500,6 +500,7 @@ static int amdgpu_dm_init(struct amdgpu_device *adev)
 		adev->mode_info.atom_context->bios;
 
 	init_data.driver = adev;
+	init_data.dce_legacy_pgm = amdgpu_dce_legacy_pgm;
 
 	/* cgs_device was created in dm_sw_init() */
 	init_data.cgs_device = adev->dm.cgs_device;

@@ -106,6 +106,7 @@
 
 #define LE_DCE80_REG_LIST(id)\
 	SRI(DP_DPHY_INTERNAL_CTRL, DP, id), \
+	SRI(UNIPHY_PLL_CONTROL2, DCIO_UNIPHY, id), \
 	LE_COMMON_REG_LIST_BASE(id), \
 	SR(DAC_ENABLE)
 
@@ -156,6 +157,7 @@ struct dce110_link_enc_registers {
 
 	/* Common DP registers */
 	uint32_t DIG_BE_CNTL;
+	uint32_t UNIPHY_PLL_CONTROL2;
 	uint32_t DIG_BE_EN_CNTL;
 	uint32_t DP_CONFIG;
 	uint32_t DP_DPHY_CNTL;

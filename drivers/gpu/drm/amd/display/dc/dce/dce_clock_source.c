@@ -329,17 +329,30 @@ static uint32_t calculate_pixel_clock_pll_dividers(
  * pll_settings->referenceDivider is not zero.
  * So calculate PPLL FB and fractional FB divider
  * using the passed reference divider*/
+	if (!calc_pll_cs->ctx->dce_legacy_pgm) {
+		if (pll_settings->reference_divider) {
+			min_ref_divider = pll_settings->reference_divider;
+			max_ref_divider = pll_settings->reference_divider;
+		} else {
+			min_ref_divider = ((calc_pll_cs->ref_freq_khz
+					/ calc_pll_cs->max_pll_input_freq_khz)
+					> calc_pll_cs->min_pll_ref_divider)
+				? calc_pll_cs->ref_freq_khz
+						/ calc_pll_cs->max_pll_input_freq_khz
+				: calc_pll_cs->min_pll_ref_divider;
 
-	if (pll_settings->reference_divider) {
-		min_ref_divider = pll_settings->reference_divider;
-		max_ref_divider = pll_settings->reference_divider;
+			max_ref_divider = ((calc_pll_cs->ref_freq_khz
+					/ calc_pll_cs->min_pll_input_freq_khz)
+					< calc_pll_cs->max_pll_ref_divider)
+				? calc_pll_cs->ref_freq_khz /
+						calc_pll_cs->min_pll_input_freq_khz
+				: calc_pll_cs->max_pll_ref_divider;
+		}
 	} else {
-		min_ref_divider = ((calc_pll_cs->ref_freq_khz
-				/ calc_pll_cs->max_pll_input_freq_khz)
-				> calc_pll_cs->min_pll_ref_divider)
-			? calc_pll_cs->ref_freq_khz
-					/ calc_pll_cs->max_pll_input_freq_khz
-			: calc_pll_cs->min_pll_ref_divider;
+		min_ref_divider = DIV_ROUND_UP(calc_pll_cs->ref_freq_khz,
+				calc_pll_cs->max_pll_input_freq_khz);
+		if (min_ref_divider < calc_pll_cs->min_pll_ref_divider)
+			min_ref_divider = calc_pll_cs->min_pll_ref_divider;
 
 		max_ref_divider = ((calc_pll_cs->ref_freq_khz
 				/ calc_pll_cs->min_pll_input_freq_khz)
@@ -347,6 +360,16 @@ static uint32_t calculate_pixel_clock_pll_dividers(
 			? calc_pll_cs->ref_freq_khz /
 					calc_pll_cs->min_pll_input_freq_khz
 			: calc_pll_cs->max_pll_ref_divider;
+
+		if (pll_settings->reference_divider) {
+			if (pll_settings->reference_divider < min_ref_divider ||
+			    pll_settings->reference_divider > max_ref_divider) {
+				pll_settings->reference_divider = 0;
+			} else {
+				min_ref_divider = pll_settings->reference_divider;
+				max_ref_divider = pll_settings->reference_divider;
+			}
+		}
 	}
 
 /* If some parameters are invalid we could have scenario when  "min">"max"
@@ -484,8 +507,9 @@ static uint32_t dce110_get_pix_clk_dividers_helper (
 	/* VBIOS by default enables DP SS (spread on IDCLK) for DCE 8.0 always
 	 * (we do not care any more from SI for some older DP Sink which
 	 * does not report SS support, no known issues) */
-	if ((pix_clk_params->flags.ENABLE_SS) ||
-			(dc_is_dp_signal(pix_clk_params->signal_type))) {
+	if (!clk_src->base.ctx->dce_legacy_pgm &&
+	    (pix_clk_params->flags.ENABLE_SS ||
+	     dc_is_dp_signal(pix_clk_params->signal_type))) {
 
 		const struct spread_spectrum_data *ss_data = get_ss_data_entry(
 					clk_src,
@@ -509,6 +533,18 @@ static uint32_t dce110_get_pix_clk_dividers_helper (
 
 		if (dc_is_dp_signal(pix_clk_params->signal_type))
 			pll_settings->adjusted_pix_clk_100hz = 1000000;
+	}
+
+	/* Select SS data after AtomBIOS has adjusted the pixel clock. */
+	if (clk_src->base.ctx->dce_legacy_pgm &&
+	    (pix_clk_params->flags.ENABLE_SS ||
+	     dc_is_dp_signal(pix_clk_params->signal_type))) {
+		const struct spread_spectrum_data *ss_data =
+			get_ss_data_entry(clk_src, pix_clk_params->signal_type,
+					  pll_settings->adjusted_pix_clk_100hz / 10);
+
+		if (ss_data)
+			pll_settings->ss_percentage = ss_data->percentage;
 	}
 
 	/* Calculate Dividers */
@@ -1198,6 +1234,18 @@ static bool dce110_clock_source_power_down(
 	if (clk_src->dp_clk_src)
 		return true;
 
+	/* Nothing to do if the DCE 8.3 PLL is already in reset and powered down. */
+	if (dce110_clk_src->base.ctx->dce_version == DCE_VERSION_8_3 &&
+	    dce110_clk_src->base.ctx->dce_legacy_pgm) {
+		uint32_t pll_off_mask = dce110_clk_src->cs_mask->PLL_RESET |
+					dce110_clk_src->cs_mask->PLL_POWER_DOWN;
+
+		if ((dm_read_reg(dce110_clk_src->base.ctx,
+				 dce110_clk_src->regs->PLL_CNTL) & pll_off_mask) ==
+		    pll_off_mask)
+			return true;
+	}
+
 	/* If Pixel Clock is 0 it means Power Down Pll*/
 	bp_pixel_clock_params.controller_id = CONTROLLER_ID_UNDEFINED;
 	bp_pixel_clock_params.pll_id = clk_src->id;
@@ -1774,7 +1822,8 @@ bool dce110_clk_src_construct(
 	calc_pll_cs_init_data.min_pix_clk_pll_post_divider = 1;
 	calc_pll_cs_init_data.max_pix_clk_pll_post_divider =
 			clk_src->cs_mask->PLL_POST_DIV_PIXCLK;
-	calc_pll_cs_init_data.min_pll_ref_divider =	1;
+	calc_pll_cs_init_data.min_pll_ref_divider =
+			ctx->dce_legacy_pgm ? 2 : 1;
 	calc_pll_cs_init_data.max_pll_ref_divider =	clk_src->cs_mask->PLL_REF_DIV;
 	/* when 0 use minInputPxlClkPLLFrequencyInKHz from firmwareInfo*/
 	calc_pll_cs_init_data.min_override_input_pxl_clk_pll_freq_khz =	0;
@@ -1793,7 +1842,8 @@ bool dce110_clk_src_construct(
 	calc_pll_cs_init_data_hdmi.min_pix_clk_pll_post_divider = 1;
 	calc_pll_cs_init_data_hdmi.max_pix_clk_pll_post_divider =
 			clk_src->cs_mask->PLL_POST_DIV_PIXCLK;
-	calc_pll_cs_init_data_hdmi.min_pll_ref_divider = 1;
+	calc_pll_cs_init_data_hdmi.min_pll_ref_divider =
+			ctx->dce_legacy_pgm ? 2 : 1;
 	calc_pll_cs_init_data_hdmi.max_pll_ref_divider = clk_src->cs_mask->PLL_REF_DIV;
 	/* when 0 use minInputPxlClkPLLFrequencyInKHz from firmwareInfo*/
 	calc_pll_cs_init_data_hdmi.min_override_input_pxl_clk_pll_freq_khz = 13500;
