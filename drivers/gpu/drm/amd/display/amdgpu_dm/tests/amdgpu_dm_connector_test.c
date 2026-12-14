@@ -940,6 +940,45 @@ static void dm_test_color_depth_from_info_requested_bpc_caps(struct kunit *test)
 }
 
 /**
+ * dm_test_color_depth_deep_color_gate - Test HDMI deep color module parameter
+ * @test: The KUnit test context
+ */
+static void dm_test_color_depth_deep_color_gate(struct kunit *test)
+{
+	struct drm_connector *connector;
+	int saved_deep_color = amdgpu_deep_color;
+
+	connector = kunit_kzalloc(test, sizeof(*connector), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, connector);
+
+	connector->display_info.bpc = 12;
+	connector->display_info.is_hdmi = true;
+
+	amdgpu_deep_color = 0;
+	KUNIT_EXPECT_EQ(test,
+			(int)amdgpu_dm_convert_color_depth_from_display_info(connector, false, 12),
+			(int)COLOR_DEPTH_888);
+
+	amdgpu_deep_color = 1;
+	KUNIT_EXPECT_EQ(test,
+			(int)amdgpu_dm_convert_color_depth_from_display_info(connector, false, 12),
+			(int)COLOR_DEPTH_121212);
+
+	amdgpu_deep_color = -1;
+	KUNIT_EXPECT_EQ(test,
+			(int)amdgpu_dm_convert_color_depth_from_display_info(connector, false, 12),
+			(int)COLOR_DEPTH_121212);
+
+	connector->display_info.is_hdmi = false;
+	amdgpu_deep_color = 0;
+	KUNIT_EXPECT_EQ(test,
+			(int)amdgpu_dm_convert_color_depth_from_display_info(connector, false, 12),
+			(int)COLOR_DEPTH_121212);
+
+	amdgpu_deep_color = saved_deep_color;
+}
+
+/**
  * dm_test_color_depth_from_info_y420_default - Test Color depth from info y420 default
  * @test: The KUnit test context
  */
@@ -5743,6 +5782,7 @@ static struct kunit_case amdgpu_dm_connector_tests[] = {
 	KUNIT_CASE(dm_test_color_depth_from_info_bpc10),
 	KUNIT_CASE(dm_test_color_depth_from_info_zero_bpc_defaults_888),
 	KUNIT_CASE(dm_test_color_depth_from_info_requested_bpc_caps),
+	KUNIT_CASE(dm_test_color_depth_deep_color_gate),
 	KUNIT_CASE(dm_test_color_depth_from_info_y420_default),
 	KUNIT_CASE(dm_test_color_depth_from_info_y420_10bpc),
 	KUNIT_CASE(dm_test_color_depth_from_info_y420_12bpc),
