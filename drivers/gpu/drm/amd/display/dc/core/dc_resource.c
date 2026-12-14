@@ -4936,8 +4936,11 @@ static void set_avi_info_frame(
 	/* A0 = 1 Active Format Information valid */
 	hdmi_info.bits.A0 = ACTIVE_FORMAT_VALID;
 
-	/* B0, B1 = 3; Bar info data is valid */
-	hdmi_info.bits.B0_B1 = BAR_INFO_BOTH_VALID;
+	/* Mark bar information valid only for axes that have borders. */
+	if (stream->timing.v_border_top || stream->timing.v_border_bottom)
+		hdmi_info.bits.B0_B1 |= BAR_INFO_VERTICAL_VALID;
+	if (stream->timing.h_border_left || stream->timing.h_border_right)
+		hdmi_info.bits.B0_B1 |= BAR_INFO_HORIZONTAL_VALID;
 
 	hdmi_info.bits.SC0_SC1 = PICTURE_SCALING_UNIFORM;
 
@@ -5092,12 +5095,16 @@ static void set_avi_info_frame(
 	 * barBottom: Line Number of Start of Bottom Bar.
 	 * barLeft:   Pixel Number of End of Left Bar.
 	 * barRight:  Pixel Number of Start of Right Bar. */
-	hdmi_info.bits.bar_top = (uint16_t)stream->timing.v_border_top;
-	hdmi_info.bits.bar_bottom = (uint16_t)(stream->timing.v_total
-			- stream->timing.v_border_bottom + 1);
-	hdmi_info.bits.bar_left  = (uint16_t)stream->timing.h_border_left;
-	hdmi_info.bits.bar_right = (uint16_t)(stream->timing.h_total
-			- stream->timing.h_border_right + 1);
+	if (stream->timing.v_border_top || stream->timing.v_border_bottom) {
+		hdmi_info.bits.bar_top = (uint16_t)stream->timing.v_border_top;
+		hdmi_info.bits.bar_bottom = (uint16_t)(stream->timing.v_total
+				- stream->timing.v_border_bottom + 1);
+	}
+	if (stream->timing.h_border_left || stream->timing.h_border_right) {
+		hdmi_info.bits.bar_left = (uint16_t)stream->timing.h_border_left;
+		hdmi_info.bits.bar_right = (uint16_t)(stream->timing.h_total
+				- stream->timing.h_border_right + 1);
+	}
 
     /* Additional Colorimetry Extension
      * Used in conduction with C0-C1 and EC0-EC2
