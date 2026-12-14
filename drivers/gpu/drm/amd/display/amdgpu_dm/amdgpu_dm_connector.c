@@ -683,6 +683,9 @@ amdgpu_dm_convert_color_depth_from_display_info(const struct drm_connector *conn
 		bpc = bpc ? bpc : 8;
 	}
 
+	if (connector->display_info.is_hdmi && amdgpu_deep_color == 0)
+		bpc = min_t(u8, bpc, 8);
+
 	if (requested_bpc > 0) {
 		/*
 		 * Cap display bpc based on the user requested value.
@@ -2332,6 +2335,13 @@ amdgpu_dm_create_validate_stream_for_sink(struct drm_connector *connector,
 		     aconnector->dc_link->dpcd_caps.dongle_type ==
 			     DISPLAY_DONGLE_DP_HDMI_CONVERTER);
 	is_dp_or_hdmi = dc_is_hdmi_signal(signal) || dc_is_dp_signal(signal);
+
+	if (amdgpu_deep_color == 0 && is_hdmi_ep) {
+		if (requested_bpc > 8)
+			drm_dbg_kms(connector->dev,
+				    "Deep color disabled; limiting HDMI to 8 bpc\n");
+		requested_bpc = requested_bpc > 0 ? min(requested_bpc, 8) : 8;
+	}
 
 	/*
 	 * Build the set of pixel encodings this sink advertises, so we only

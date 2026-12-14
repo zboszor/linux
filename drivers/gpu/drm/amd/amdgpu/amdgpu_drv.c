@@ -166,7 +166,7 @@ int amdgpu_aspm = -1;
 int amdgpu_runtime_pm = -1;
 uint amdgpu_ip_block_mask = 0xffffffff;
 int amdgpu_bapm = -1;
-int amdgpu_deep_color;
+int amdgpu_deep_color = -1;
 int amdgpu_vm_size = -1;
 int amdgpu_vm_fragment_size = -1;
 int amdgpu_vm_block_size = -1;
@@ -422,9 +422,10 @@ module_param_named(bapm, amdgpu_bapm, int, 0444);
 
 /**
  * DOC: deep_color (int)
- * Set 1 to enable Deep Color support. Only affects non-DC display handling. The default is 0 (disabled).
+ * Set 1 to enable or 0 to disable Deep Color support. The default is -1 (auto):
+ * enabled with DC, disabled with the non-DC display code.
  */
-MODULE_PARM_DESC(deep_color, "Deep Color support (1 = enable, 0 = disable (default))");
+MODULE_PARM_DESC(deep_color, "Deep Color support (1 = enable, 0 = disable, -1 = auto (default))");
 module_param_named(deep_color, amdgpu_deep_color, int, 0444);
 
 /**

@@ -199,7 +199,7 @@ int amdgpu_connector_get_monitor_bpc(struct drm_connector *connector)
 		}
 	}
 
-	if ((amdgpu_deep_color == 0) && (bpc > 8)) {
+	if ((amdgpu_deep_color <= 0) && (bpc > 8)) {
 		DRM_DEBUG("%s: Deep color disabled. Set amdgpu module param deep_color=1 to enable.\n",
 			  connector->name);
 		bpc = 8;
