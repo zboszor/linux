@@ -644,6 +644,43 @@ static void dm_test_are_sinks_equal_full_edid_last_byte_differs(struct kunit *te
 	KUNIT_EXPECT_FALSE(test, are_sinks_equal(sink1, sink2));
 }
 
+static void dm_test_restore_link_state_if_sink_unchanged(struct kunit *test)
+{
+	struct dc_sink *sink, *prev_sink;
+	struct dc_link *link;
+
+	link = kunit_kzalloc(test, sizeof(*link), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, link);
+	sink = kunit_kzalloc(test, sizeof(*sink), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, sink);
+	prev_sink = kunit_kzalloc(test, sizeof(*prev_sink), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, prev_sink);
+
+	link->local_sink = sink;
+	sink->sink_signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	prev_sink->sink_signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	sink->dc_edid.length = 1;
+	prev_sink->dc_edid.length = 1;
+	sink->dc_edid.raw_edid[0] = 0x5a;
+	prev_sink->dc_edid.raw_edid[0] = 0x5a;
+
+	link->link_state_valid = false;
+	KUNIT_EXPECT_TRUE(test, amdgpu_dm_restore_link_state_if_sink_unchanged(
+				link, prev_sink, true));
+	KUNIT_EXPECT_TRUE(test, link->link_state_valid);
+
+	link->link_state_valid = true;
+	KUNIT_EXPECT_TRUE(test, amdgpu_dm_restore_link_state_if_sink_unchanged(
+				link, prev_sink, false));
+	KUNIT_EXPECT_FALSE(test, link->link_state_valid);
+
+	prev_sink->dc_edid.raw_edid[0] ^= 0xff;
+	link->link_state_valid = false;
+	KUNIT_EXPECT_FALSE(test, amdgpu_dm_restore_link_state_if_sink_unchanged(
+				 link, prev_sink, true));
+	KUNIT_EXPECT_FALSE(test, link->link_state_valid);
+}
+
 /* Tests for dmub_notification_type_str() */
 
 /**
@@ -3939,6 +3976,7 @@ static struct kunit_case amdgpu_dm_irq_tests[] = {
 	KUNIT_CASE(dm_test_are_sinks_equal_zero_length),
 	KUNIT_CASE(dm_test_are_sinks_equal_full_edid_identical),
 	KUNIT_CASE(dm_test_are_sinks_equal_full_edid_last_byte_differs),
+	KUNIT_CASE(dm_test_restore_link_state_if_sink_unchanged),
 	/* dmub_notification_type_str */
 	KUNIT_CASE(dm_test_notification_str_no_data),
 	KUNIT_CASE(dm_test_notification_str_aux_reply),

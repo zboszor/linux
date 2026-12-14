@@ -1938,6 +1938,7 @@ STATIC_IFN_KUNIT void amdgpu_dm_connector_destroy(struct drm_connector *connecto
 			dc_sink_release(aconnector->hdmi_prev_sink);
 			aconnector->hdmi_prev_sink = NULL;
 		}
+		aconnector->hdmi_prev_link_state_valid = false;
 	}
 
 	if (aconnector->bl_idx != -1) {
@@ -3245,6 +3246,7 @@ void amdgpu_dm_connector_init_helper(struct amdgpu_display_manager *dm,
 							     AMDGPU_DM_MAX_HDMI_HPD_DEBOUNCE_MS);
 		INIT_DELAYED_WORK(&aconnector->hdmi_hpd_debounce_work, amdgpu_dm_hdmi_hpd_debounce_work);
 		aconnector->hdmi_prev_sink = NULL;
+		aconnector->hdmi_prev_link_state_valid = false;
 	} else {
 		aconnector->hdmi_hpd_debounce_delay_ms = 0;
 	}

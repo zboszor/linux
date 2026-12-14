@@ -157,6 +157,9 @@ enum amdgpu_interrupt_state;
 
 enum dc_irq_source amdgpu_dm_hpd_to_dal_irq_source(unsigned int type);
 bool are_sinks_equal(const struct dc_sink *sink1, const struct dc_sink *sink2);
+bool amdgpu_dm_restore_link_state_if_sink_unchanged(
+	struct dc_link *link, const struct dc_sink *prev_sink,
+	bool prev_link_state_valid);
 const char *dmub_notification_type_str(enum dmub_notification_type e);
 int amdgpu_dm_set_hpd_irq_state(struct amdgpu_device *adev,
 				struct amdgpu_irq_src *source,
