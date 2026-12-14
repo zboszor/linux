@@ -1936,7 +1936,7 @@ STATIC_IFN_KUNIT void amdgpu_dm_connector_destroy(struct drm_connector *connecto
 		drm_dp_mst_topology_mgr_destroy(&aconnector->mst_mgr);
 
 	/* Cancel and flush any pending HDMI HPD debounce work */
-	if (aconnector->hdmi_hpd_debounce_delay_ms) {
+	if (aconnector->hdmi_hpd_debounce_work.work.func) {
 		cancel_delayed_work_sync(&aconnector->hdmi_hpd_debounce_work);
 		if (aconnector->hdmi_prev_sink) {
 			dc_sink_release(aconnector->hdmi_prev_sink);
@@ -3241,12 +3241,13 @@ void amdgpu_dm_connector_init_helper(struct amdgpu_display_manager *dm,
 	if (amdgpu_hdmi_hpd_debounce_delay_ms) {
 		aconnector->hdmi_hpd_debounce_delay_ms = min(amdgpu_hdmi_hpd_debounce_delay_ms,
 							     AMDGPU_DM_MAX_HDMI_HPD_DEBOUNCE_MS);
-		INIT_DELAYED_WORK(&aconnector->hdmi_hpd_debounce_work, amdgpu_dm_hdmi_hpd_debounce_work);
-		aconnector->hdmi_prev_sink = NULL;
-		aconnector->hdmi_prev_link_state_valid = false;
 	} else {
 		aconnector->hdmi_hpd_debounce_delay_ms = 0;
 	}
+	/* Also needed for sinks with DRM_EDID_QUIRK_HDMI_HPD_PULSE */
+	INIT_DELAYED_WORK(&aconnector->hdmi_hpd_debounce_work, amdgpu_dm_hdmi_hpd_debounce_work);
+	aconnector->hdmi_prev_sink = NULL;
+	aconnector->hdmi_prev_link_state_valid = false;
 
 	dm->hdmi_frl_status_polling_delay_ms = 200;
 	INIT_DELAYED_WORK(&dm->hdmi_frl_status_polling_work, hdmi_frl_status_polling_work);
