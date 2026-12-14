@@ -2108,7 +2108,7 @@ bool dce110_arm_vert_intr(struct timing_generator *tg, uint8_t width)
 	return true;
 }
 
-static bool dce110_is_tg_enabled(struct timing_generator *tg)
+bool dce110_timing_generator_is_tg_enabled(struct timing_generator *tg)
 {
 	uint32_t addr = 0;
 	uint32_t value = 0;
@@ -2131,7 +2131,7 @@ bool dce110_configure_crc(struct timing_generator *tg,
 	struct dce110_timing_generator *tg110 = DCE110TG_FROM_TG(tg);
 
 	/* Cannot configure crc on a CRTC that is disabled */
-	if (!dce110_is_tg_enabled(tg))
+	if (!dce110_timing_generator_is_tg_enabled(tg))
 		return false;
 
 	cntl_addr = CRTC_REG(mmCRTC_CRC_CNTL);
@@ -2340,7 +2340,7 @@ static const struct timing_generator_funcs dce110_tg_funcs = {
 			dce110_timing_generator_set_static_screen_control,
 		.set_test_pattern = dce110_timing_generator_set_test_pattern,
 		.arm_vert_intr = dce110_arm_vert_intr,
-		.is_tg_enabled = dce110_is_tg_enabled,
+		.is_tg_enabled = dce110_timing_generator_is_tg_enabled,
 		.configure_crc = dce110_configure_crc,
 		.get_crc = dce110_get_crc,
 		.is_two_pixels_per_container = dce110_is_two_pixels_per_container,

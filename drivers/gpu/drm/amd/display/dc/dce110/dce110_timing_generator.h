@@ -157,6 +157,8 @@ void dce110_timing_generator_get_position(
 /* return true if TG counter is moving. false if TG is stopped */
 bool dce110_timing_generator_is_counter_moving(struct timing_generator *tg);
 
+bool dce110_timing_generator_is_tg_enabled(struct timing_generator *tg);
+
 /* wait until TG is in beginning of vertical blank region */
 void dce110_timing_generator_wait_for_vblank(struct timing_generator *tg);
 
