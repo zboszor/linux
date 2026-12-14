@@ -1450,6 +1450,7 @@ void dce110_link_encoder_disable_output(
 
 	/* disable transmitter */
 	cntl.action = TRANSMITTER_CONTROL_DISABLE;
+	cntl.engine_id = enc->preferred_engine;
 	cntl.transmitter = enc110->base.transmitter;
 	cntl.hpd_sel = enc110->base.hpd_source;
 	cntl.signal = signal;
