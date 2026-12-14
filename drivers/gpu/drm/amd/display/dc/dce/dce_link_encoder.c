@@ -93,7 +93,10 @@ enum {
 #define DP_REG(reg)\
 	(reg + enc110->offsets.dp)
 
+static void dce110_link_encoder_log_hw_state(struct link_encoder *enc);
+
 static const struct link_encoder_funcs dce110_lnk_enc_funcs = {
+	.log_hw_state = dce110_link_encoder_log_hw_state,
 	.validate_output_with_stream =
 		dce110_link_encoder_validate_output_with_stream,
 	.hw_init = dce110_link_encoder_hw_init,
@@ -123,6 +126,7 @@ static const struct link_encoder_funcs dce110_lnk_enc_funcs = {
 };
 
 static const struct link_encoder_funcs dce110_lnk_enc_funcs_no_hpd = {
+	.log_hw_state = dce110_link_encoder_log_hw_state,
 	.validate_output_with_stream =
 		dce110_link_encoder_validate_output_with_stream,
 	.hw_init = dce110_link_encoder_hw_init,
@@ -156,9 +160,43 @@ static enum bp_result link_transmitter_control(
 	enum bp_result result;
 	struct dc_bios *bp = enc110->base.ctx->dc_bios;
 
+	DRM_DEBUG_KMS("DCE transmitter command: action=%d engine=%d tx=%d pll=%d signal=%d clk=%u depth=%d lanes=%d hpd=%d\n",
+		      (int)cntl->action, (int)cntl->engine_id,
+		      (int)cntl->transmitter, (int)cntl->pll_id,
+		      (int)cntl->signal, cntl->pixel_clock,
+		      (int)cntl->color_depth, (int)cntl->lanes_number,
+		      (int)cntl->hpd_sel);
 	result = bp->funcs->transmitter_control(bp, cntl);
+	DRM_DEBUG_KMS("DCE transmitter command result=%d\n", (int)result);
 
 	return result;
+}
+
+static void dce80_log_uniphy_state(
+	struct dce110_link_encoder *enc110,
+	const char *phase)
+{
+	DRM_DEBUG_KMS("DCE UNIPHY %s: tx=%d TX1=0x%08x TX2=0x%08x TX3=0x%08x TX4=0x%08x POWER=0x%08x FBDIV=0x%08x PLL1=0x%08x PLL2=0x%08x SYNC=0x%08x LINK=0x%08x XBAR=0x%08x\n",
+		      phase, (int)enc110->base.transmitter,
+		      REG_READ(UNIPHY_TX_CONTROL1),
+		      REG_READ(UNIPHY_TX_CONTROL2),
+		      REG_READ(UNIPHY_TX_CONTROL3),
+		      REG_READ(UNIPHY_TX_CONTROL4),
+		      REG_READ(UNIPHY_POWER_CONTROL),
+		      REG_READ(UNIPHY_PLL_FBDIV),
+		      REG_READ(UNIPHY_PLL_CONTROL1),
+		      REG_READ(UNIPHY_PLL_CONTROL2),
+		      REG_READ(UNIPHY_DATA_SYNCHRONIZATION),
+		      REG_READ(UNIPHY_LINK_CNTL),
+		      REG_READ(UNIPHY_CHANNEL_XBAR_CNTL));
+}
+
+static void dce110_link_encoder_log_hw_state(struct link_encoder *enc)
+{
+	struct dce110_link_encoder *enc110 = TO_DCE110_LINK_ENC(enc);
+
+	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3)
+		dce80_log_uniphy_state(enc110, "transition-snapshot");
 }
 
 static enum bp_result link_dac_encoder_control(
@@ -1131,6 +1169,7 @@ void dce110_link_encoder_setup(
 	enum signal_type signal)
 {
 	struct dce110_link_encoder *enc110 = TO_DCE110_LINK_ENC(enc);
+	uint32_t dig_mode;
 
 	switch (signal) {
 	case SIGNAL_TYPE_EDP:
@@ -1163,6 +1202,9 @@ void dce110_link_encoder_setup(
 		break;
 	}
 
+	REG_GET(DIG_BE_CNTL, DIG_MODE, &dig_mode);
+	DRM_DEBUG_KMS("DCE DIG backend mode: engine=%d signal=%d mode=%u\n",
+		      (int)enc->preferred_engine, (int)signal, dig_mode);
 }
 
 /* TODO: still need depth or just pass in adjusted pixel clock? */
@@ -1194,13 +1236,30 @@ void dce110_link_encoder_enable_tmds_output(
 	cntl.pixel_clock = pixel_clock;
 	cntl.color_depth = color_depth;
 
-	result = link_transmitter_control(enc110, &cntl);
+	DRM_DEBUG_KMS("DCE TMDS: eng=%d tx=%d pll=%u sig=%d clk=%u depth=%d lanes=%d hpd=%d\n",
+		      (int)cntl.engine_id, (int)cntl.transmitter,
+		      (unsigned int)cntl.pll_id, (int)cntl.signal,
+		      cntl.pixel_clock, (int)cntl.color_depth,
+		      (int)cntl.lanes_number, (int)cntl.hpd_sel);
 
-	/* Match the legacy TMDS display-clock mode on DCE 8.3. */
-	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
-	    enc110->base.ctx->dce_legacy_pgm &&
-	    result == BP_RESULT_OK && signal == SIGNAL_TYPE_HDMI_TYPE_A)
-		REG_UPDATE(UNIPHY_PLL_CONTROL2, UNIPHY_PLL_DISPCLK_MODE, 2);
+	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3)
+		dce80_log_uniphy_state(enc110, "pre-enable");
+	result = link_transmitter_control(enc110, &cntl);
+	DRM_DEBUG_KMS("DCE TMDS transmitter control result=%d\n", (int)result);
+	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3) {
+		dce80_log_uniphy_state(enc110, "post-bios");
+		if (enc110->base.ctx->dce_legacy_pgm &&
+		    result == BP_RESULT_OK && signal == SIGNAL_TYPE_HDMI_TYPE_A) {
+			/* Match the legacy TMDS display-clock mode on DCE 8.3. */
+			REG_UPDATE(UNIPHY_PLL_CONTROL2,
+				   UNIPHY_PLL_DISPCLK_MODE, 2);
+			dce80_log_uniphy_state(enc110, "post-legacy-match");
+		}
+		DRM_DEBUG_KMS("DCE TMDS post-enable regs: BE_EN_CNTL=0x%08x "
+			      "BE_CNTL=0x%08x FE_CNTL=0x%08x HDMI_CONTROL=0x%08x\n",
+			      REG_READ(DIG_BE_EN_CNTL), REG_READ(DIG_BE_CNTL),
+			      REG_READ(DIG_FE_CNTL), REG_READ(HDMI_CONTROL));
+	}
 
 	if (result != BP_RESULT_OK) {
 		DC_LOG_ERROR("%s: Failed to execute VBIOS command table!\n",
@@ -1776,11 +1835,12 @@ void dce110_link_encoder_connect_dig_be_to_fe(
 	bool connect)
 {
 	struct dce110_link_encoder *enc110 = TO_DCE110_LINK_ENC(enc);
-	uint32_t field;
+	uint32_t field, field_before, field_after, dig_be_cntl;
 
 	if (engine != ENGINE_ID_UNKNOWN) {
 
 		REG_GET(DIG_BE_CNTL, DIG_FE_SOURCE_SELECT, &field);
+		field_before = field;
 
 		if (connect)
 			field |= get_frontend_source(engine);
@@ -1788,6 +1848,12 @@ void dce110_link_encoder_connect_dig_be_to_fe(
 			field &= ~get_frontend_source(engine);
 
 		REG_UPDATE(DIG_BE_CNTL, DIG_FE_SOURCE_SELECT, field);
+		REG_GET(DIG_BE_CNTL, DIG_FE_SOURCE_SELECT, &field_after);
+		dig_be_cntl = REG_READ(DIG_BE_CNTL);
+
+		DRM_DEBUG_KMS("DCE DIG BE-FE route: BE=%d FE=%d connect=%d before=0x%x after=0x%x DIG_BE_CNTL=0x%08x\n",
+			      (int)enc->preferred_engine, (int)engine,
+			      connect, field_before, field_after, dig_be_cntl);
 	}
 }
 
@@ -1834,20 +1900,33 @@ void dce110_link_encoder_get_max_link_cap(struct link_encoder *enc,
 
 bool dce110_get_hpd_state(struct link_encoder *enc)
 {
+	enum gpio_result lock_result;
+	enum gpio_result value_result;
+	enum gpio_result unlock_result;
 	uint32_t state = 0;
 
-	if (!enc->hpd_gpio)
+	if (!enc->hpd_gpio) {
+		DRM_DEBUG_KMS("DCE HPD state: engine=%d has no GPIO\n",
+			      (int)enc->preferred_engine);
 		return false;
+	}
 
-	dal_gpio_lock_pin(enc->hpd_gpio);
-	dal_gpio_get_value(enc->hpd_gpio, &state);
-	dal_gpio_unlock_pin(enc->hpd_gpio);
+	lock_result = dal_gpio_lock_pin(enc->hpd_gpio);
+	value_result = dal_gpio_get_value(enc->hpd_gpio, &state);
+	unlock_result = dal_gpio_unlock_pin(enc->hpd_gpio);
+
+	DRM_DEBUG_KMS("DCE HPD: eng=%d src=%d value=%u active_high=%d lock=%d read=%d unlock=%d\n",
+		      (int)enc->preferred_engine, (int)enc->hpd_source,
+		      state, (int)enc->hpd_active_high, (int)lock_result,
+		      (int)value_result, (int)unlock_result);
 
 	return state;
 }
 
 bool dce110_program_hpd_filter(struct link_encoder *enc, int delay_on_connect_in_ms, int delay_on_disconnect_in_ms)
 {
+	enum gpio_result result;
+
 	if (!enc->hpd_gpio)
 		return false;
 
@@ -1858,7 +1937,10 @@ bool dce110_program_hpd_filter(struct link_encoder *enc, int delay_on_connect_in
 		config.delay_on_connect = delay_on_connect_in_ms;
 		config.delay_on_disconnect = delay_on_disconnect_in_ms;
 
-		dal_irq_setup_hpd_filter(enc->hpd_gpio, &config);
+		result = dal_irq_setup_hpd_filter(enc->hpd_gpio, &config);
+		DRM_DEBUG_KMS("DCE HPD filter: eng=%d conn=%d ms disc=%d ms result=%d\n",
+			      (int)enc->preferred_engine, delay_on_connect_in_ms,
+			      delay_on_disconnect_in_ms, (int)result);
 
 		dal_gpio_unlock_pin(enc->hpd_gpio);
 

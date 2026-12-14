@@ -107,7 +107,7 @@ void dce110_timing_generator_set_early_control(
 		struct timing_generator *tg,
 		uint32_t early_cntl)
 {
-	uint32_t regval;
+	uint32_t regval, readback;
 	struct dce110_timing_generator *tg110 = DCE110TG_FROM_TG(tg);
 	uint32_t address = CRTC_REG(mmCRTC_CONTROL);
 
@@ -115,6 +115,14 @@ void dce110_timing_generator_set_early_control(
 	set_reg_field_value(regval, early_cntl,
 			CRTC_CONTROL, CRTC_HBLANK_EARLY_CONTROL);
 	dm_write_reg(tg->ctx, address, regval);
+
+	if (tg->ctx->dce_version == DCE_VERSION_8_3) {
+		readback = dm_read_reg(tg->ctx, address);
+		DRM_DEBUG_KMS("DCE CRTC early control: inst=%d requested=%u CONTROL=0x%08x actual=%u\n",
+			      tg->inst, early_cntl, readback,
+			      get_reg_field_value(readback, CRTC_CONTROL,
+						  CRTC_HBLANK_EARLY_CONTROL));
+	}
 }
 
 /*
@@ -127,6 +135,8 @@ bool dce110_timing_generator_enable_crtc(struct timing_generator *tg)
 
 	struct dce110_timing_generator *tg110 = DCE110TG_FROM_TG(tg);
 	uint32_t value = 0;
+	uint32_t status, position, frame_count;
+	uint32_t horizontal_count, vertical_count;
 
 	/*
 	 * 3 is used to make sure V_UPDATE occurs at the beginning of the first
@@ -145,6 +155,17 @@ bool dce110_timing_generator_enable_crtc(struct timing_generator *tg)
 	dm_write_reg(tg->ctx, CRTC_REG(mmCRTC_MASTER_UPDATE_LOCK), value);
 
 	result = tg->bp->funcs->enable_crtc(tg->bp, tg110->controller_id, true);
+
+	status = dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_STATUS));
+	position = dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_STATUS_POSITION));
+	frame_count = dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_STATUS_FRAME_COUNT));
+	horizontal_count = get_reg_field_value(position, CRTC_STATUS_POSITION,
+					       CRTC_HORZ_COUNT);
+	vertical_count = get_reg_field_value(position, CRTC_STATUS_POSITION,
+					     CRTC_VERT_COUNT);
+	DRM_DEBUG_KMS("DCE CRTC enable: inst=%d result=%d status=0x%x position=0x%x h=%u v=%u frame_count=%u\n",
+		      tg->inst, (int)result, status, position, horizontal_count,
+		      vertical_count, frame_count);
 
 	return result == BP_RESULT_OK;
 }
@@ -340,11 +361,42 @@ bool dce110_timing_generator_program_timing_generator(
 	if (patched_crtc_timing.flags.HORZ_COUNT_BY_TWO == 1)
 		bp_params.flags.HORZ_COUNT_BY_TWO = 1;
 
+	DRM_DEBUG_KMS("DC CRTC %u timing: H=%u/%u %u+%u V=%u/%u %u+%u\n",
+		      bp_params.controller_id, bp_params.h_addressable,
+		      bp_params.h_total, bp_params.h_sync_start,
+		      bp_params.h_sync_width, bp_params.v_addressable,
+		      bp_params.v_total, bp_params.v_sync_start,
+		      bp_params.v_sync_width);
+	DRM_DEBUG_KMS("DC CRTC %u flags: border=%u/%u/%u/%u syncpol=%u/%u interlace=%u double=%u\n",
+		      bp_params.controller_id, bp_params.h_overscan_left,
+		      bp_params.h_overscan_right, bp_params.v_overscan_top,
+		      bp_params.v_overscan_bottom,
+		      bp_params.flags.HSYNC_POSITIVE_POLARITY,
+		      bp_params.flags.VSYNC_POSITIVE_POLARITY,
+		      bp_params.flags.INTERLACE,
+		      bp_params.flags.HORZ_COUNT_BY_TWO);
+
 	result = tg->bp->funcs->program_crtc_timing(tg->bp, &bp_params);
+	DRM_DEBUG_KMS("DC AtomBIOS CRTC %u timing result=%d\n",
+		      bp_params.controller_id, (int)result);
 
 	program_horz_count_by_2(tg, &patched_crtc_timing);
 
 	tg110->base.funcs->enable_advanced_request(tg, true, &patched_crtc_timing);
+
+	DRM_DEBUG_KMS("DC CRTC %u timing regs: H_TOTAL=%08x H_SYNC_A=%08x "
+		      "H_SYNC_A_CNTL=%08x H_BLANK=%08x V_TOTAL=%08x "
+		      "V_SYNC_A=%08x V_SYNC_A_CNTL=%08x V_BLANK=%08x CONTROL=%08x\n",
+		      bp_params.controller_id,
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_H_TOTAL)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_H_SYNC_A)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_H_SYNC_A_CNTL)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_H_BLANK_START_END)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_V_TOTAL)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_V_SYNC_A)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_V_SYNC_A_CNTL)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_V_BLANK_START_END)),
+		      dm_read_reg(tg->ctx, CRTC_REG(mmCRTC_CONTROL)));
 
 	/* Enable stereo - only when we need to pack 3D frame. Other types
 	 * of stereo handled in explicit call */

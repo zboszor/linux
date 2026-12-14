@@ -364,6 +364,9 @@ static uint32_t calculate_pixel_clock_pll_dividers(
 		if (pll_settings->reference_divider) {
 			if (pll_settings->reference_divider < min_ref_divider ||
 			    pll_settings->reference_divider > max_ref_divider) {
+				DRM_DEBUG_KMS("DC AtomBIOS reference divider %u outside valid range %u..%u; recalculating\n",
+					      pll_settings->reference_divider,
+					      min_ref_divider, max_ref_divider);
 				pll_settings->reference_divider = 0;
 			} else {
 				min_ref_divider = pll_settings->reference_divider;
@@ -510,7 +513,6 @@ static uint32_t dce110_get_pix_clk_dividers_helper (
 	if (!clk_src->base.ctx->dce_legacy_pgm &&
 	    (pix_clk_params->flags.ENABLE_SS ||
 	     dc_is_dp_signal(pix_clk_params->signal_type))) {
-
 		const struct spread_spectrum_data *ss_data = get_ss_data_entry(
 					clk_src,
 					pix_clk_params->signal_type,
@@ -543,8 +545,18 @@ static uint32_t dce110_get_pix_clk_dividers_helper (
 			get_ss_data_entry(clk_src, pix_clk_params->signal_type,
 					  pll_settings->adjusted_pix_clk_100hz / 10);
 
-		if (ss_data)
+		if (ss_data) {
 			pll_settings->ss_percentage = ss_data->percentage;
+			DRM_DEBUG_KMS("DC SSC lookup: sig=%u clk=%u kHz range=%u kHz pct=%u/%u\n",
+				      (unsigned int)pix_clk_params->signal_type,
+				      pll_settings->adjusted_pix_clk_100hz / 10,
+				      ss_data->freq_range_khz, ss_data->percentage,
+				      ss_data->percentage_divider);
+		} else {
+			DRM_DEBUG_KMS("DC SSC lookup: no entry sig=%u clk=%u kHz\n",
+				      (unsigned int)pix_clk_params->signal_type,
+				      pll_settings->adjusted_pix_clk_100hz / 10);
+		}
 	}
 
 	/* Calculate Dividers */
@@ -665,14 +677,21 @@ static bool disable_spread_spectrum(struct dce110_clk_src *clk_src)
 {
 	enum bp_result result;
 	struct bp_spread_spectrum_parameters bp_ss_params = {0};
+	uint32_t pll_cntl_before, pll_cntl_after;
 
 	bp_ss_params.pll_id = clk_src->base.id;
 
+	pll_cntl_before = REG_READ(PLL_CNTL);
 	/*Call ASICControl to process ATOMBIOS Exec table*/
 	result = clk_src->bios->funcs->enable_spread_spectrum_on_ppll(
 			clk_src->bios,
 			&bp_ss_params,
 			false);
+	pll_cntl_after = REG_READ(PLL_CNTL);
+
+	DRM_DEBUG_KMS("DC SSC disable: source_id=%u BIOS result=%d PLL_CNTL=0x%08x->0x%08x\n",
+		      (unsigned int)bp_ss_params.pll_id, (int)result,
+		      pll_cntl_before, pll_cntl_after);
 
 	return result == BP_RESULT_OK;
 }
@@ -749,43 +768,55 @@ static bool enable_spread_spectrum(
 	struct bp_spread_spectrum_parameters bp_params = {0};
 	struct delta_sigma_data d_s_data;
 	const struct spread_spectrum_data *ss_data = NULL;
+	enum bp_result result;
+	uint32_t pixel_clock_khz = pll_settings->calculated_pix_clk_100hz / 10;
 
 	ss_data = get_ss_data_entry(
 			clk_src,
 			signal,
-			pll_settings->calculated_pix_clk_100hz / 10);
+			pixel_clock_khz);
 
 /* Pixel clock PLL has been programmed to generate desired pixel clock,
  * now enable SS on pixel clock */
 /* TODO is it OK to return true not doing anything ??*/
-	if (ss_data != NULL && pll_settings->ss_percentage != 0) {
-		if (calculate_ss(pll_settings, ss_data, &d_s_data)) {
-			bp_params.ds.feedback_amount =
-					d_s_data.feedback_amount;
-			bp_params.ds.nfrac_amount =
-					d_s_data.nfrac_amount;
-			bp_params.ds.ds_frac_size = d_s_data.ds_frac_size;
-			bp_params.ds_frac_amount =
-					d_s_data.ds_frac_amount;
-			bp_params.flags.DS_TYPE = 1;
-			bp_params.pll_id = clk_src->base.id;
-			bp_params.percentage = ss_data->percentage;
-			if (ss_data->flags.CENTER_SPREAD)
-				bp_params.flags.CENTER_SPREAD = 1;
-			if (ss_data->flags.EXTERNAL_SS)
-				bp_params.flags.EXTERNAL_SS = 1;
-
-			if (BP_RESULT_OK !=
-				clk_src->bios->funcs->
-					enable_spread_spectrum_on_ppll(
-							clk_src->bios,
-							&bp_params,
-							true))
-				return false;
-		} else
-			return false;
+	if (ss_data == NULL || pll_settings->ss_percentage == 0) {
+		DRM_DEBUG_KMS("DC SSC skipped: pll=%u sig=%u clk=%u kHz entry=%d pll_ss=%u\n",
+			      (unsigned int)clk_src->base.id, (unsigned int)signal,
+			      pixel_clock_khz, ss_data != NULL,
+			      pll_settings->ss_percentage);
+		return true;
 	}
-	return true;
+
+	DRM_DEBUG_KMS("DC SSC: pll=%u signal=%u range=%u kHz percentage=%u/%u mod=%u Hz\n",
+		      (unsigned int)clk_src->base.id, (unsigned int)signal,
+		      ss_data->freq_range_khz, ss_data->percentage,
+		      ss_data->percentage_divider, ss_data->modulation_freq_hz);
+
+	if (!calculate_ss(pll_settings, ss_data, &d_s_data)) {
+		DRM_DEBUG_KMS("DC SSC calculation failed: source_id=%u pixel_clock=%u kHz\n",
+			      (unsigned int)clk_src->base.id, pixel_clock_khz);
+		return false;
+	}
+
+	bp_params.ds.feedback_amount = d_s_data.feedback_amount;
+	bp_params.ds.nfrac_amount = d_s_data.nfrac_amount;
+	bp_params.ds.ds_frac_size = d_s_data.ds_frac_size;
+	bp_params.ds_frac_amount = d_s_data.ds_frac_amount;
+	bp_params.flags.DS_TYPE = 1;
+	bp_params.pll_id = clk_src->base.id;
+	bp_params.percentage = ss_data->percentage;
+	if (ss_data->flags.CENTER_SPREAD)
+		bp_params.flags.CENTER_SPREAD = 1;
+	if (ss_data->flags.EXTERNAL_SS)
+		bp_params.flags.EXTERNAL_SS = 1;
+
+	result = clk_src->bios->funcs->enable_spread_spectrum_on_ppll(
+			clk_src->bios, &bp_params, true);
+	DRM_DEBUG_KMS("DC SSC enable: source_id=%u percentage=%u result=%d\n",
+		      (unsigned int)bp_params.pll_id, bp_params.percentage,
+		      (int)result);
+
+	return result == BP_RESULT_OK;
 }
 
 static void dce110_program_pixel_clk_resync(
@@ -881,6 +912,9 @@ static bool dce110_program_pix_clk(
 	(void)encoding;
 	struct dce110_clk_src *clk_src = TO_DCE110_CLK_SRC(clock_source);
 	struct bp_pixel_clock_parameters bp_pc_params = {0};
+	enum bp_result result;
+	uint32_t pll_cntl_before, pll_cntl_after;
+	uint32_t pll_ref_div, pll_fb_div, pll_post_div;
 
 	/* First disable SS
 	 * ATOMBIOS will enable by default SS on PLL for DP,
@@ -921,8 +955,48 @@ static bool dce110_program_pix_clk(
 		break;
 	}
 
-	if (clk_src->bios->funcs->set_pixel_clock(
-			clk_src->bios, &bp_pc_params) != BP_RESULT_OK)
+	DRM_DEBUG_KMS("DC pixel clock: CRTC=%u id=%u PPLL=%u target=%u div=%u/%u.%u/%u\n",
+		      (unsigned int)bp_pc_params.controller_id,
+		      (unsigned int)bp_pc_params.pll_id,
+		      bp_pc_params.pll_id == CLOCK_SOURCE_ID_PLL1 ? 1U :
+		      bp_pc_params.pll_id == CLOCK_SOURCE_ID_PLL2 ? 2U : 0U,
+		      bp_pc_params.target_pixel_clock_100hz,
+		      bp_pc_params.reference_divider,
+		      bp_pc_params.feedback_divider,
+		      bp_pc_params.fractional_feedback_divider,
+		      bp_pc_params.pixel_clock_post_divider);
+	DRM_DEBUG_KMS("DC pixel clock: signal=%u encoder=%u:%u:%u depth=%u SS=%u external_ref=%u\n",
+		      (unsigned int)bp_pc_params.signal_type,
+		      (unsigned int)bp_pc_params.encoder_object_id.id,
+		      (unsigned int)bp_pc_params.encoder_object_id.enum_id,
+		      (unsigned int)bp_pc_params.encoder_object_id.type,
+		      (unsigned int)bp_pc_params.color_depth,
+		      pix_clk_params->flags.ENABLE_SS,
+		      bp_pc_params.flags.SET_EXTERNAL_REF_DIV_SRC);
+
+	pll_cntl_before = REG_READ(PLL_CNTL);
+	result = clk_src->bios->funcs->set_pixel_clock(
+			clk_src->bios, &bp_pc_params);
+	pll_cntl_after = REG_READ(PLL_CNTL);
+	DRM_DEBUG_KMS("DC SetPixelClock result=%d actual=%u calculated=%u ref=%u kHz ss=%u\n",
+		      (int)result, pll_settings->actual_pix_clk_100hz,
+		      pll_settings->calculated_pix_clk_100hz,
+		      pll_settings->reference_freq, pll_settings->ss_percentage);
+	DRM_DEBUG_KMS("DC pixel clock PLL state: id=%u PLL_CNTL=0x%08x->0x%08x\n",
+		      (unsigned int)clock_source->id, pll_cntl_before,
+		      pll_cntl_after);
+	if (clk_src->base.ctx->dce_version == DCE_VERSION_8_3) {
+		pll_ref_div = dm_read_reg(clk_src->base.ctx,
+					  clk_src->regs->PLL_REF_DIV);
+		pll_fb_div = dm_read_reg(clk_src->base.ctx,
+					 clk_src->regs->PLL_FB_DIV);
+		pll_post_div = dm_read_reg(clk_src->base.ctx,
+					   clk_src->regs->PLL_POST_DIV);
+		DRM_DEBUG_KMS("DC PPLL regs: id=%u REF_DIV=0x%08x FB_DIV=0x%08x POST_DIV=0x%08x\n",
+			      (unsigned int)clock_source->id, pll_ref_div,
+			      pll_fb_div, pll_post_div);
+	}
+	if (result != BP_RESULT_OK)
 		return false;
 	/* Enable SS
 	 * ATOMBIOS will enable by default SS for DP on PLL ( DP ID clock),
@@ -1224,26 +1298,64 @@ static bool dcn401_program_pix_clk(
 	return true;
 }
 
+static void dce110_log_pll_cntl(struct dce110_clk_src *clk_src,
+				const char *phase)
+{
+	struct dc_context *ctx = clk_src->base.ctx;
+	struct resource_pool *pool;
+	unsigned int i;
+
+	if (ctx->dce_version != DCE_VERSION_8_3 || !ctx->dc ||
+	    !ctx->dc->res_pool)
+		return;
+
+	pool = ctx->dc->res_pool;
+	for (i = 0; i < pool->clk_src_count; i++) {
+		struct dce110_clk_src *other;
+		uint32_t pll_cntl, pll_ref_div, pll_fb_div, pll_post_div;
+
+		if (!pool->clock_sources[i])
+			continue;
+
+		other = TO_DCE110_CLK_SRC(pool->clock_sources[i]);
+		pll_cntl = dm_read_reg(other->base.ctx, other->regs->PLL_CNTL);
+		pll_ref_div = dm_read_reg(other->base.ctx,
+					  other->regs->PLL_REF_DIV);
+		pll_fb_div = dm_read_reg(other->base.ctx, other->regs->PLL_FB_DIV);
+		pll_post_div = dm_read_reg(other->base.ctx,
+					   other->regs->PLL_POST_DIV);
+		DRM_DEBUG_KMS("DC PLL state %s: target=%u source=%u reg=0x%x CNTL=0x%08x REF_DIV=0x%08x FB_DIV=0x%08x POST_DIV=0x%08x\n",
+			      phase, (unsigned int)clk_src->base.id,
+			      (unsigned int)other->base.id,
+			      other->regs->PLL_CNTL, pll_cntl, pll_ref_div,
+			      pll_fb_div, pll_post_div);
+	}
+}
+
 static bool dce110_clock_source_power_down(
 		struct clock_source *clk_src)
 {
 	struct dce110_clk_src *dce110_clk_src = TO_DCE110_CLK_SRC(clk_src);
 	enum bp_result bp_result;
 	struct bp_pixel_clock_parameters bp_pixel_clock_params = {0};
+	uint32_t pll_cntl_before, pll_cntl_after;
+	uint32_t pll_off_mask;
 
 	if (clk_src->dp_clk_src)
 		return true;
 
-	/* Nothing to do if the DCE 8.3 PLL is already in reset and powered down. */
 	if (dce110_clk_src->base.ctx->dce_version == DCE_VERSION_8_3 &&
 	    dce110_clk_src->base.ctx->dce_legacy_pgm) {
-		uint32_t pll_off_mask = dce110_clk_src->cs_mask->PLL_RESET |
-					dce110_clk_src->cs_mask->PLL_POWER_DOWN;
-
-		if ((dm_read_reg(dce110_clk_src->base.ctx,
-				 dce110_clk_src->regs->PLL_CNTL) & pll_off_mask) ==
-		    pll_off_mask)
+		pll_off_mask = dce110_clk_src->cs_mask->PLL_RESET |
+			       dce110_clk_src->cs_mask->PLL_POWER_DOWN;
+		pll_cntl_before = dm_read_reg(dce110_clk_src->base.ctx,
+					      dce110_clk_src->regs->PLL_CNTL);
+		if ((pll_cntl_before & pll_off_mask) == pll_off_mask) {
+			DRM_DEBUG_KMS("DC PLL power-down skipped: id=%u already off PLL_CNTL=0x%08x\n",
+				      (unsigned int)clk_src->id,
+				      pll_cntl_before);
 			return true;
+		}
 	}
 
 	/* If Pixel Clock is 0 it means Power Down Pll*/
@@ -1251,10 +1363,19 @@ static bool dce110_clock_source_power_down(
 	bp_pixel_clock_params.pll_id = clk_src->id;
 	bp_pixel_clock_params.flags.FORCE_PROGRAMMING_OF_PLL = 1;
 
+	dce110_log_pll_cntl(dce110_clk_src, "before power-down");
+	pll_cntl_before = dm_read_reg(dce110_clk_src->base.ctx,
+				      dce110_clk_src->regs->PLL_CNTL);
 	/*Call ASICControl to process ATOMBIOS Exec table*/
 	bp_result = dce110_clk_src->bios->funcs->set_pixel_clock(
 			dce110_clk_src->bios,
 			&bp_pixel_clock_params);
+	pll_cntl_after = dm_read_reg(dce110_clk_src->base.ctx,
+				     dce110_clk_src->regs->PLL_CNTL);
+	dce110_log_pll_cntl(dce110_clk_src, "after power-down");
+	DRM_DEBUG_KMS("DC PLL power-down: id=%u result=%d PLL_CNTL=0x%08x->0x%08x\n",
+		      (unsigned int)clk_src->id, (int)bp_result,
+		      pll_cntl_before, pll_cntl_after);
 
 	return bp_result == BP_RESULT_OK;
 }

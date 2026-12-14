@@ -34,6 +34,7 @@
 #include "amdgpu_atombios.h"
 #include "amdgpu_pll.h"
 #include "amdgpu_connectors.h"
+#include "dce/dce_8_0_d.h"
 
 void amdgpu_atombios_crtc_overscan_setup(struct drm_crtc *crtc,
 				  struct drm_display_mode *mode,
@@ -228,6 +229,22 @@ void amdgpu_atombios_crtc_set_dtd_timing(struct drm_crtc *crtc,
 	args.susModeMiscInfo.usAccess = cpu_to_le16(misc);
 	args.ucCRTC = amdgpu_crtc->crtc_id;
 
+	DRM_DEBUG_KMS("legacy AtomBIOS SetCRTC_UsingDTDTiming CRTC %u: "
+		      "size=%ux%u blank=%ux%u sync-offset=%ux%u sync-width=%ux%u "
+		      "border=%ux%u misc=0x%x\n",
+		      (unsigned int)args.ucCRTC,
+		      (unsigned int)le16_to_cpu(args.usH_Size),
+		      (unsigned int)le16_to_cpu(args.usV_Size),
+		      (unsigned int)le16_to_cpu(args.usH_Blanking_Time),
+		      (unsigned int)le16_to_cpu(args.usV_Blanking_Time),
+		      (unsigned int)le16_to_cpu(args.usH_SyncOffset),
+		      (unsigned int)le16_to_cpu(args.usV_SyncOffset),
+		      (unsigned int)le16_to_cpu(args.usH_SyncWidth),
+		      (unsigned int)le16_to_cpu(args.usV_SyncWidth),
+		      (unsigned int)args.ucH_Border,
+		      (unsigned int)args.ucV_Border,
+		      (unsigned int)le16_to_cpu(args.susModeMiscInfo.usAccess));
+
 	amdgpu_atom_execute_table(adev->mode_info.atom_context, index, (uint32_t *)&args, sizeof(args));
 }
 
@@ -253,10 +270,16 @@ static void amdgpu_atombios_crtc_program_ss(struct amdgpu_device *adev,
 		 * again can cause display problems if the pll is already
 		 * programmed.
 		 */
-		if (ss->percentage == 0)
+		if (ss->percentage == 0) {
+			DRM_DEBUG_KMS("legacy SSC skipped: PPLL=%d enable=%d percentage=0 type=0x%x\n",
+				      pll_id, enable, (unsigned int)ss->type);
 			return;
-		if (ss->type & ATOM_EXTERNAL_SS_MASK)
+		}
+		if (ss->type & ATOM_EXTERNAL_SS_MASK) {
+			DRM_DEBUG_KMS("legacy SSC skipped: PPLL=%d enable=%d external type=0x%x\n",
+				      pll_id, enable, (unsigned int)ss->type);
 			return;
+		}
 	} else {
 		for (i = 0; i < adev->mode_info.num_crtc; i++) {
 			if (adev->mode_info.crtcs[i] &&
@@ -292,6 +315,11 @@ static void amdgpu_atombios_crtc_program_ss(struct amdgpu_device *adev,
 	args.v3.usSpreadSpectrumAmount = cpu_to_le16(ss->amount);
 	args.v3.usSpreadSpectrumStep = cpu_to_le16(ss->step);
 	args.v3.ucEnable = enable;
+
+	DRM_DEBUG_KMS("legacy SSC command: PPLL=%d enable=%d percentage=%u/%u "
+		      "rate=%u amount=%u step=%u type=0x%x\n",
+		      pll_id, enable, ss->percentage, ss->percentage_divider,
+		      ss->rate, ss->amount, ss->step, (unsigned int)ss->type);
 
 	amdgpu_atom_execute_table(adev->mode_info.atom_context, index, (uint32_t *)&args, sizeof(args));
 }
@@ -740,7 +768,29 @@ void amdgpu_atombios_crtc_program_pll(struct drm_crtc *crtc,
 		return;
 	}
 
+	DRM_DEBUG_KMS("legacy AtomBIOS SetPixelClock CRTC %u PLL %d: "
+		      "clock=%u kHz dividers=%u/%u.%u/%u encoder_mode=%u "
+		      "encoder=%u bpc=%d SS=%u (%u/%u rate=%u type=0x%x)\n",
+		      crtc_id, pll_id, clock, ref_div, fb_div, frac_fb_div,
+		      post_div, encoder_mode, encoder_id, bpc, ss_enabled,
+		      ss->percentage, ss->percentage_divider, ss->rate,
+		      (unsigned int)ss->type);
+
 	amdgpu_atom_execute_table(adev->mode_info.atom_context, index, (uint32_t *)&args, sizeof(args));
+	if (adev->asic_type == CHIP_KABINI) {
+		if (pll_id == ATOM_PPLL1)
+			DRM_DEBUG_KMS("legacy PPLL1 regs: CNTL=0x%08x REF_DIV=0x%08x FB_DIV=0x%08x POST_DIV=0x%08x\n",
+				      RREG32(mmDCCG_PLL0_PLL_CNTL),
+				      RREG32(mmDCCG_PLL0_PLL_REF_DIV),
+				      RREG32(mmDCCG_PLL0_PLL_FB_DIV),
+				      RREG32(mmDCCG_PLL0_PLL_POST_DIV));
+		else if (pll_id == ATOM_PPLL2)
+			DRM_DEBUG_KMS("legacy PPLL2 regs: CNTL=0x%08x REF_DIV=0x%08x FB_DIV=0x%08x POST_DIV=0x%08x\n",
+				      RREG32(mmDCCG_PLL1_PLL_CNTL),
+				      RREG32(mmDCCG_PLL1_PLL_REF_DIV),
+				      RREG32(mmDCCG_PLL1_PLL_FB_DIV),
+				      RREG32(mmDCCG_PLL1_PLL_POST_DIV));
+	}
 }
 
 int amdgpu_atombios_crtc_prepare_pll(struct drm_crtc *crtc,

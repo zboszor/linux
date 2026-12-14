@@ -957,17 +957,23 @@ static bool dce80_construct(
 	bp = ctx->dc_bios;
 	use_external_dp_clock = bp->fw_info_valid &&
 		bp->fw_info.external_clock_source_frequency_for_dp != 0;
+	DRM_DEBUG_KMS("DCE 8.0 construct: dce_legacy_pgm=%d fw_valid=%d dp_ref=%u kHz\n",
+		      ctx->dce_legacy_pgm, bp->fw_info_valid,
+		      bp->fw_info.external_clock_source_frequency_for_dp);
 
 	if (use_external_dp_clock) {
+		DRM_DEBUG_KMS("DCE 8.0 clock source path: external DP clock\n");
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_EXTERNAL, NULL, true);
 
 		if (ctx->dce_legacy_pgm) {
+			DRM_DEBUG_KMS("DCE 8.0 pixel clock sources: PPLL1 only\n");
 			pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
 							  &clk_src_regs[1], false);
 			pool->base.clk_src_count = 1;
 		} else {
+			DRM_DEBUG_KMS("DCE 8.0 pixel clock sources: PPLL0, PPLL1, PPLL2\n");
 			pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0,
 							  &clk_src_regs[0], false);
@@ -981,14 +987,17 @@ static bool dce80_construct(
 		}
 
 	} else {
+		DRM_DEBUG_KMS("DCE 8.0 clock source path: internal DP reference\n");
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0, &clk_src_regs[0], true);
 
 		pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[1], false);
 		if (ctx->dce_legacy_pgm) {
+			DRM_DEBUG_KMS("DCE 8.0 pixel clock sources: PPLL1 only\n");
 			pool->base.clk_src_count = 1;
 		} else {
+			DRM_DEBUG_KMS("DCE 8.0 pixel clock sources: PPLL1, PPLL2\n");
 			pool->base.clock_sources[1] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
 							  &clk_src_regs[2], false);
@@ -1177,17 +1186,23 @@ static bool dce81_construct(
 	bp = ctx->dc_bios;
 	use_external_dp_clock = bp->fw_info_valid &&
 		bp->fw_info.external_clock_source_frequency_for_dp != 0;
+	DRM_DEBUG_KMS("DCE 8.1 construct: dce_legacy_pgm=%d fw_valid=%d dp_ref=%u kHz\n",
+		      ctx->dce_legacy_pgm, bp->fw_info_valid,
+		      bp->fw_info.external_clock_source_frequency_for_dp);
 
 	if (use_external_dp_clock) {
+		DRM_DEBUG_KMS("DCE 8.1 clock source path: external DP clock\n");
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_EXTERNAL, NULL, true);
 
 		if (ctx->dce_legacy_pgm) {
+			DRM_DEBUG_KMS("DCE 8.1 pixel clock sources: PPLL1 only\n");
 			pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
 							  &clk_src_regs[1], false);
 			pool->base.clk_src_count = 1;
 		} else {
+			DRM_DEBUG_KMS("DCE 8.1 pixel clock sources: PPLL0, PPLL1, PPLL2\n");
 			pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0,
 							  &clk_src_regs[0], false);
@@ -1201,14 +1216,17 @@ static bool dce81_construct(
 		}
 
 	} else {
+		DRM_DEBUG_KMS("DCE 8.1 clock source path: internal DP reference\n");
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL0, &clk_src_regs[0], true);
 
 		pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[1], false);
 		if (ctx->dce_legacy_pgm) {
+			DRM_DEBUG_KMS("DCE 8.1 pixel clock sources: PPLL1 only\n");
 			pool->base.clk_src_count = 1;
 		} else {
+			DRM_DEBUG_KMS("DCE 8.1 pixel clock sources: PPLL1, PPLL2\n");
 			pool->base.clock_sources[1] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
 							  &clk_src_regs[2], false);
@@ -1397,18 +1415,24 @@ static bool dce83_construct(
 	bp = ctx->dc_bios;
 	use_external_dp_clock = bp->fw_info_valid &&
 		bp->fw_info.external_clock_source_frequency_for_dp != 0;
+	DRM_DEBUG_KMS("DCE 8.3 construct: dce_legacy_pgm=%d fw_valid=%d dp_ref=%u kHz\n",
+		      ctx->dce_legacy_pgm, bp->fw_info_valid,
+		      bp->fw_info.external_clock_source_frequency_for_dp);
 
 	if (use_external_dp_clock) {
+		DRM_DEBUG_KMS("DCE 8.3 clock source path: external DP clock\n");
 
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_EXTERNAL, NULL, true);
 
 		if (ctx->dce_legacy_pgm) {
+			DRM_DEBUG_KMS("DCE 8.3 pixel clock sources: PPLL1 only\n");
 			pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
 							  &clk_src_regs[0], false);
 			pool->base.clk_src_count = 1;
 		} else {
+			DRM_DEBUG_KMS("DCE 8.3 pixel clock sources: PPLL1, PPLL2\n");
 			pool->base.clock_sources[0] =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
 							  &clk_src_regs[0], false);
@@ -1419,6 +1443,7 @@ static bool dce83_construct(
 		}
 
 	} else {
+		DRM_DEBUG_KMS("DCE 8.3 clock source path: internal DP reference\n");
 		pool->base.dp_clock_source =
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[0], true);
 
@@ -1430,6 +1455,8 @@ static bool dce83_construct(
 					&clk_src_regs[0] : &clk_src_regs[1],
 					false);
 		pool->base.clk_src_count = 1;
+		DRM_DEBUG_KMS("DCE 8.3 pixel clock sources: PPLL%u only\n",
+			      ctx->dce_legacy_pgm ? 1U : 2U);
 	}
 
 	if (pool->base.dp_clock_source == NULL) {

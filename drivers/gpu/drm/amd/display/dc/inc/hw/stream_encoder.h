@@ -286,6 +286,7 @@ struct stream_encoder_funcs {
 	bool (*is_fifo_enabled)(struct stream_encoder *enc);
 	void (*map_stream_to_link)(struct stream_encoder *enc, uint32_t stream_enc_inst, uint32_t link_enc_inst);
 	uint32_t (*get_pixels_per_cycle)(struct stream_encoder *enc);
+	void (*log_hw_state)(struct stream_encoder *enc);
 };
 
 /**

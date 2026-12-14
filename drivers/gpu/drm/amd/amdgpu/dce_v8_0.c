@@ -1656,6 +1656,17 @@ static void dce_v8_0_afmt_setmode(struct drm_encoder *encoder,
 	/* Only enable audio if the display supports it */
 	if (connector->display_info.has_audio)
 		dce_v8_0_audio_enable(adev, dig->afmt->pin, true);
+
+	DRM_DEBUG_KMS("legacy DCE8 HDMI packets: AVI=%08x/%08x/%08x/%08x "
+		      "INFOFRAME_CONTROL=%08x/%08x VBI_CONTROL=%08x HDMI_CONTROL=%08x\n",
+		      RREG32(mmAFMT_AVI_INFO0 + offset),
+		      RREG32(mmAFMT_AVI_INFO1 + offset),
+		      RREG32(mmAFMT_AVI_INFO2 + offset),
+		      RREG32(mmAFMT_AVI_INFO3 + offset),
+		      RREG32(mmHDMI_INFOFRAME_CONTROL0 + offset),
+		      RREG32(mmHDMI_INFOFRAME_CONTROL1 + offset),
+		      RREG32(mmHDMI_VBI_PACKET_CONTROL + offset),
+		      RREG32(mmHDMI_CONTROL + offset));
 }
 
 static void dce_v8_0_afmt_enable(struct drm_encoder *encoder, bool enable)
@@ -2498,9 +2509,22 @@ static int dce_v8_0_crtc_mode_set(struct drm_crtc *crtc,
 				  int x, int y, struct drm_framebuffer *old_fb)
 {
 	struct amdgpu_crtc *amdgpu_crtc = to_amdgpu_crtc(crtc);
+	struct amdgpu_device *adev = drm_to_adev(crtc->dev);
 
 	if (!amdgpu_crtc->adjusted_clock)
 		return -EINVAL;
+
+	DRM_DEBUG_KMS("legacy DCE8 CRTC %u modeset: request=%dx%d clock=%d kHz, "
+		      "adjusted=%dx%d clock=%d kHz htotal=%d vtotal=%d "
+		      "hsync=%d-%d vsync=%d-%d flags=0x%x PLL=%d PLL clock=%u kHz bpc=%d\n",
+		      crtc->base.id, mode->hdisplay, mode->vdisplay, mode->clock,
+		      adjusted_mode->crtc_hdisplay, adjusted_mode->crtc_vdisplay,
+		      adjusted_mode->clock, adjusted_mode->crtc_htotal,
+		      adjusted_mode->crtc_vtotal, adjusted_mode->crtc_hsync_start,
+		      adjusted_mode->crtc_hsync_end, adjusted_mode->crtc_vsync_start,
+		      adjusted_mode->crtc_vsync_end, adjusted_mode->flags,
+		      amdgpu_crtc->pll_id, amdgpu_crtc->adjusted_clock,
+		      amdgpu_crtc->bpc);
 
 	amdgpu_atombios_crtc_set_pll(crtc, adjusted_mode);
 	amdgpu_atombios_crtc_set_dtd_timing(crtc, adjusted_mode);
@@ -2510,6 +2534,20 @@ static int dce_v8_0_crtc_mode_set(struct drm_crtc *crtc,
 	dce_v8_0_cursor_reset(crtc);
 	/* update the hw version fpr dpm */
 	amdgpu_crtc->hw_mode = *adjusted_mode;
+
+	DRM_DEBUG_KMS("legacy DCE8 CRTC %u timing regs: H_TOTAL=%08x H_SYNC_A=%08x "
+		      "H_SYNC_A_CNTL=%08x H_BLANK=%08x V_TOTAL=%08x "
+		      "V_SYNC_A=%08x V_SYNC_A_CNTL=%08x V_BLANK=%08x CONTROL=%08x\n",
+		      amdgpu_crtc->crtc_id,
+		      RREG32(mmCRTC_H_TOTAL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_H_SYNC_A + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_H_SYNC_A_CNTL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_H_BLANK_START_END + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_TOTAL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_SYNC_A + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_SYNC_A_CNTL + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_V_BLANK_START_END + crtc_offsets[amdgpu_crtc->crtc_id]),
+		      RREG32(mmCRTC_CONTROL + crtc_offsets[amdgpu_crtc->crtc_id]));
 
 	return 0;
 }
@@ -3254,9 +3292,25 @@ static void dce_v8_0_encoder_commit(struct drm_encoder *encoder)
 {
 	struct drm_device *dev = encoder->dev;
 	struct amdgpu_device *adev = drm_to_adev(dev);
+	struct amdgpu_encoder *amdgpu_encoder = to_amdgpu_encoder(encoder);
+	struct amdgpu_encoder_atom_dig *dig = amdgpu_encoder->enc_priv;
 
 	/* need to call this here as we need the crtc set up */
 	amdgpu_atombios_encoder_dpms(encoder, DRM_MODE_DPMS_ON);
+	if (dig && dig->dig_encoder >= 0 &&
+	    dig->dig_encoder < ARRAY_SIZE(dig_offsets)) {
+		u32 offset = dig_offsets[dig->dig_encoder];
+
+		DRM_DEBUG_KMS("legacy DCE8 DIG enable state: engine=%d "
+			      "BE_EN_CNTL=0x%08x BE_CNTL=0x%08x "
+			      "FE_CNTL=0x%08x HDMI_CONTROL=0x%08x HDMI_STATUS=0x%08x\n",
+			      dig->dig_encoder,
+			      RREG32(mmDIG0_DIG_BE_EN_CNTL + offset),
+			      RREG32(mmDIG0_DIG_BE_CNTL + offset),
+			      RREG32(mmDIG0_DIG_FE_CNTL + offset),
+			      RREG32(mmDIG0_HDMI_CONTROL + offset),
+			      RREG32(mmDIG0_HDMI_STATUS + offset));
+	}
 	amdgpu_atombios_scratch_regs_lock(adev, false);
 }
 

@@ -661,8 +661,13 @@ static void dce110_stream_encoder_hdmi_set_stream_attribute(
 	REG_UPDATE(HDMI_GC, HDMI_GC_AVMUTE, 0);
 
 	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
-	    enc110->base.ctx->dce_legacy_pgm)
+	    enc110->base.ctx->dce_legacy_pgm) {
 		REG_UPDATE(DIG_FE_CNTL, DIG_STEREOSYNC_GATE_EN, 0);
+		DRM_DEBUG_KMS("DCE HDMI regs: engine=%d FE_CNTL=0x%08x HDMI_CONTROL=0x%08x\n",
+			      (int)enc->id, REG_READ(DIG_FE_CNTL),
+			      REG_READ(HDMI_CONTROL));
+	}
+
 }
 
 /* setup stream encoder in dvi mode */
@@ -801,6 +806,18 @@ static void dce110_stream_encoder_update_hdmi_info_packets(
 		dce110_update_hdmi_info_packet(enc110, 3, &info_frame->spd);
 		dce110_update_hdmi_info_packet(enc110, 4, &info_frame->hdrsmd);
 	}
+
+	DRM_DEBUG_KMS("DCE HDMI packets: engine=%u AVI=%08x/%08x/%08x/%08x "
+		      "INFOFRAME_CONTROL=%08x/%08x VBI_CONTROL=%08x HDMI_CONTROL=%08x "
+		      "STATUS=%08x\n",
+		      enc->id,
+		      REG_READ(AFMT_AVI_INFO0), REG_READ(AFMT_AVI_INFO1),
+		      REG_READ(AFMT_AVI_INFO2), REG_READ(AFMT_AVI_INFO3),
+		      REG_READ(HDMI_INFOFRAME_CONTROL0),
+		      REG_READ(HDMI_INFOFRAME_CONTROL1),
+		      REG_READ(HDMI_VBI_PACKET_CONTROL),
+		      REG_READ(HDMI_CONTROL),
+		      REG_READ(HDMI_STATUS));
 }
 
 static void dce110_stream_encoder_stop_hdmi_info_packets(
@@ -1039,6 +1056,30 @@ static void dce110_stream_encoder_set_avmute(
 	unsigned int value = enable ? 1 : 0;
 
 	REG_UPDATE(HDMI_GC, HDMI_GC_AVMUTE, value);
+
+	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3)
+		DRM_DEBUG_KMS("DCE HDMI AVMUTE: engine=%d request=%u GC=0x%08x STATUS=0x%08x\n",
+			      (int)enc->id, value, REG_READ(HDMI_GC),
+			      REG_READ(HDMI_STATUS));
+}
+
+static void dce110_stream_encoder_log_hw_state(struct stream_encoder *enc)
+{
+	struct dce110_stream_encoder *enc110 = DCE110STRENC_FROM_STRENC(enc);
+
+	if (enc110->base.ctx->dce_version != DCE_VERSION_8_3)
+		return;
+
+	DRM_DEBUG_KMS("DCE HDMI snapshot: engine=%d DIG_FE_CNTL=%08x "
+		      "HDMI_CONTROL=%08x HDMI_GC=%08x AVI=%08x/%08x/%08x/%08x "
+		      "INFOFRAME_CONTROL=%08x/%08x VBI_CONTROL=%08x STATUS=%08x\n",
+		      (int)enc->id, REG_READ(DIG_FE_CNTL),
+		      REG_READ(HDMI_CONTROL), REG_READ(HDMI_GC),
+		      REG_READ(AFMT_AVI_INFO0), REG_READ(AFMT_AVI_INFO1),
+		      REG_READ(AFMT_AVI_INFO2), REG_READ(AFMT_AVI_INFO3),
+		      REG_READ(HDMI_INFOFRAME_CONTROL0),
+		      REG_READ(HDMI_INFOFRAME_CONTROL1),
+		      REG_READ(HDMI_VBI_PACKET_CONTROL), REG_READ(HDMI_STATUS));
 }
 
 
@@ -1519,11 +1560,20 @@ static void dig_connect_to_otg(
 	int tg_inst)
 {
 	struct dce110_stream_encoder *enc110 = DCE110STRENC_FROM_STRENC(enc);
+	uint32_t source_before, source_after;
 
-	if (enc->id == ENGINE_ID_DACA || enc->id == ENGINE_ID_DACB)
+	if (enc->id == ENGINE_ID_DACA || enc->id == ENGINE_ID_DACB) {
+		REG_GET(DAC_SOURCE_SELECT, DAC_SOURCE_SELECT, &source_before);
 		REG_UPDATE(DAC_SOURCE_SELECT, DAC_SOURCE_SELECT, tg_inst);
-	else
+		REG_GET(DAC_SOURCE_SELECT, DAC_SOURCE_SELECT, &source_after);
+	} else {
+		REG_GET(DIG_FE_CNTL, DIG_SOURCE_SELECT, &source_before);
 		REG_UPDATE(DIG_FE_CNTL, DIG_SOURCE_SELECT, tg_inst);
+		REG_GET(DIG_FE_CNTL, DIG_SOURCE_SELECT, &source_after);
+	}
+
+	DRM_DEBUG_KMS("DCE stream encoder source: engine=%d TG=%d before=%u after=%u\n",
+		      (int)enc->id, tg_inst, source_before, source_after);
 }
 
 static unsigned int dig_source_otg(
@@ -1576,6 +1626,7 @@ static const struct stream_encoder_funcs dce110_str_enc_funcs = {
 	.dig_connect_to_otg  = dig_connect_to_otg,
 	.hdmi_reset_stream_attribute = dce110_reset_hdmi_stream_attribute,
 	.dig_source_otg = dig_source_otg,
+	.log_hw_state = dce110_stream_encoder_log_hw_state,
 };
 
 void dce110_stream_encoder_construct(

@@ -36,6 +36,7 @@
 #include "atom.h"
 #include "atombios_encoders.h"
 #include "atombios_dp.h"
+#include "dce/dce_8_0_d.h"
 #include <linux/backlight.h>
 #include "bif/bif_4_1_d.h"
 
@@ -745,6 +746,72 @@ union dig_transmitter_control {
 	DIG_TRANSMITTER_CONTROL_PARAMETERS_V1_6 v6;
 };
 
+static int amdgpu_atombios_encoder_uniphy_index(
+	const struct amdgpu_encoder *encoder)
+{
+	int enum_id = (encoder->encoder_enum & ENUM_ID_MASK) >> ENUM_ID_SHIFT;
+	int phy;
+
+	switch (encoder->encoder_id) {
+	case ENCODER_OBJECT_ID_INTERNAL_UNIPHY:
+		phy = 0;
+		break;
+	case ENCODER_OBJECT_ID_INTERNAL_UNIPHY1:
+		phy = 2;
+		break;
+	case ENCODER_OBJECT_ID_INTERNAL_UNIPHY2:
+		phy = 4;
+		break;
+	case ENCODER_OBJECT_ID_INTERNAL_UNIPHY3:
+		if (enum_id != 1)
+			return -1;
+		return 6;
+	default:
+		return -1;
+	}
+
+	if (enum_id < 1 || enum_id > 2)
+		return -1;
+
+	return phy + enum_id - 1;
+}
+
+static void amdgpu_atombios_encoder_log_uniphy_state(
+	struct amdgpu_device *adev,
+	int phy,
+	const char *phase)
+{
+	static const u32 tx_control1[] = {
+		mmDCIO_UNIPHY0_UNIPHY_TX_CONTROL1,
+		mmDCIO_UNIPHY1_UNIPHY_TX_CONTROL1,
+		mmDCIO_UNIPHY2_UNIPHY_TX_CONTROL1,
+		mmDCIO_UNIPHY3_UNIPHY_TX_CONTROL1,
+		mmDCIO_UNIPHY4_UNIPHY_TX_CONTROL1,
+		mmDCIO_UNIPHY5_UNIPHY_TX_CONTROL1,
+		mmDCIO_UNIPHY6_UNIPHY_TX_CONTROL1,
+	};
+	u32 base;
+
+	if (phy < 0 || phy >= ARRAY_SIZE(tx_control1))
+		return;
+
+	base = tx_control1[phy];
+
+	DRM_DEBUG_KMS("legacy UNIPHY %s: phy=%d TX1=0x%08x TX2=0x%08x TX3=0x%08x TX4=0x%08x POWER=0x%08x FBDIV=0x%08x PLL1=0x%08x PLL2=0x%08x SYNC=0x%08x LINK=0x%08x XBAR=0x%08x\n",
+		      phase, phy,
+		      RREG32(base + (mmUNIPHY_TX_CONTROL1 - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_TX_CONTROL2 - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_TX_CONTROL3 - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_TX_CONTROL4 - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_POWER_CONTROL - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_PLL_FBDIV - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_PLL_CONTROL1 - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_PLL_CONTROL2 - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_DATA_SYNCHRONIZATION - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_LINK_CNTL - mmUNIPHY_TX_CONTROL1)),
+		      RREG32(base + (mmUNIPHY_CHANNEL_XBAR_CNTL - mmUNIPHY_TX_CONTROL1)));
+}
+
 void
 amdgpu_atombios_encoder_setup_dig_transmitter(struct drm_encoder *encoder, int action,
 					      uint8_t lane_num, uint8_t lane_set)
@@ -764,6 +831,7 @@ amdgpu_atombios_encoder_setup_dig_transmitter(struct drm_encoder *encoder, int a
 	int connector_object_id = 0;
 	int dig_encoder = dig->dig_encoder;
 	int hpd_id = AMDGPU_HPD_NONE;
+	int phy_instance;
 
 	if (action == ATOM_TRANSMITTER_ACTION_INIT) {
 		connector = amdgpu_get_connector_for_encoder_init(encoder);
@@ -794,6 +862,8 @@ amdgpu_atombios_encoder_setup_dig_transmitter(struct drm_encoder *encoder, int a
 	/* no dig encoder assigned */
 	if (dig_encoder == -1)
 		return;
+
+	phy_instance = amdgpu_atombios_encoder_uniphy_index(amdgpu_encoder);
 
 	if (ENCODER_MODE_IS_DP(amdgpu_atombios_encoder_get_encoder_mode(encoder)))
 		is_dp = true;
@@ -1136,7 +1206,28 @@ amdgpu_atombios_encoder_setup_dig_transmitter(struct drm_encoder *encoder, int a
 		break;
 	}
 
+	DRM_DEBUG_KMS("legacy DIG transmitter: action=%d table=%u.%u encoder_obj=%d enum=%u "
+		      "dig=%d linkb=%d pll=%d connector=%d hpd=%d dp=%d clock=%u "
+		      "lanes=%d lane_sel=%d lane_set=%d\n",
+		      action, (unsigned int)frev, (unsigned int)crev,
+		      amdgpu_encoder->encoder_id, amdgpu_encoder->encoder_enum,
+		      dig_encoder, dig->linkb, pll_id, connector_object_id,
+		      hpd_id, is_dp,
+		      is_dp ? dp_clock : amdgpu_encoder->pixel_clock,
+		      is_dp ? dp_lane_count : 4, lane_num, lane_set);
+
+	if (adev->asic_type == CHIP_KABINI &&
+	    action == ATOM_TRANSMITTER_ACTION_ENABLE && phy_instance >= 0)
+		amdgpu_atombios_encoder_log_uniphy_state(adev, phy_instance, "pre-enable");
 	amdgpu_atom_execute_table(adev->mode_info.atom_context, index, (uint32_t *)&args, sizeof(args));
+	if (adev->asic_type == CHIP_KABINI &&
+	    action == ATOM_TRANSMITTER_ACTION_ENABLE && phy_instance >= 0)
+		amdgpu_atombios_encoder_log_uniphy_state(adev, phy_instance, "post-enable");
+	if (adev->asic_type == CHIP_KABINI)
+		DRM_DEBUG_KMS("legacy DIG regs: FE_CNTL=0x%08x BE_CNTL=0x%08x HDMI_CONTROL=0x%08x\n",
+			      RREG32(mmDIG1_DIG_FE_CNTL),
+			      RREG32(mmDIG1_DIG_BE_CNTL),
+			      RREG32(mmDIG1_HDMI_CONTROL));
 }
 
 bool
