@@ -2473,6 +2473,12 @@ enum dc_status link_set_dpms_off(struct pipe_ctx *pipe_ctx)
 		 */
 		disable_link(link, &pipe_ctx->link_res, stream->signal);
 		dc->hwss.disable_stream(pipe_ctx);
+	} else if (dc->ctx->dce_version == DCE_VERSION_8_3 &&
+		   dc->ctx->dce_legacy_pgm &&
+		   stream->signal == SIGNAL_TYPE_HDMI_TYPE_A) {
+		/* Keep the HDMI stream connected until the transmitter is off. */
+		disable_link(link, &pipe_ctx->link_res, stream->signal);
+		dc->hwss.disable_stream(pipe_ctx);
 	} else {
 		dc->hwss.disable_stream(pipe_ctx);
 		disable_link(link, &pipe_ctx->link_res, stream->signal);
