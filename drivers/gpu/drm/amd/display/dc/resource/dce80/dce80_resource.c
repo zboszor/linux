@@ -401,6 +401,7 @@ static const struct resource_caps res_cap_83 = {
 		.num_stream_encoder = 6,
 		.num_pll = 2,
 		.num_ddc = 2,
+		.no_scrambling = true,
 };
 
 static const struct dc_plane_cap plane_cap = {

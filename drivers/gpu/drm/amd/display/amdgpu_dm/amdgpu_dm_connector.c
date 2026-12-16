@@ -31,6 +31,7 @@
 #include "dc/dc_state.h"
 #include "dc/dc_stream.h"
 #include "dc/inc/core_types.h"
+#include "dc/inc/resource.h"
 #include "link_enc_cfg.h"
 #include "link/protocols/link_dpcd.h"
 #include "link_service_types.h"
@@ -1617,7 +1618,8 @@ create_stream_for_sink(struct drm_connector *connector,
 	stream->dm_stream_context = aconnector;
 
 	stream->timing.flags.LTE_340MCSC_SCRAMBLE =
-		connector->display_info.hdmi.scdc.scrambling.low_rates;
+		connector->display_info.hdmi.scdc.scrambling.low_rates &&
+		!stream->ctx->dc->res_pool->res_cap->no_scrambling;
 
 	list_for_each_entry(connector_mode, &connector->modes, head) {
 		/* Search for preferred mode */

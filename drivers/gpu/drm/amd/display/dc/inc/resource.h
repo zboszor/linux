@@ -64,6 +64,7 @@ struct resource_caps {
 	int num_mpc;
 	int num_rmcm;
 	int num_aux;
+	bool no_scrambling;
 };
 
 struct resource_straps {
