@@ -3219,6 +3219,61 @@ static void dm_test_register_hpd_handlers_valid(struct kunit *test)
 	amdgpu_dm_irq_fini(adev);
 }
 
+static void dm_test_register_hpd_handlers_ddc_polling(struct kunit *test)
+{
+	struct amdgpu_dm_connector *hdmi, *dp;
+	struct amdgpu_device *adev;
+	struct dc_context *ctx;
+	struct dc_link *hdmi_link, *dp_link;
+	struct dc *dc;
+
+	adev = dm_kunit_alloc_adev(test);
+	KUNIT_ASSERT_EQ(test, amdgpu_dm_irq_init(adev), 0);
+	dc = kunit_kzalloc(test, sizeof(*dc), GFP_KERNEL);
+	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
+	hdmi_link = kunit_kzalloc(test, sizeof(*hdmi_link), GFP_KERNEL);
+	dp_link = kunit_kzalloc(test, sizeof(*dp_link), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dc);
+	KUNIT_ASSERT_NOT_NULL(test, ctx);
+	KUNIT_ASSERT_NOT_NULL(test, hdmi_link);
+	KUNIT_ASSERT_NOT_NULL(test, dp_link);
+	adev->dm.dc = dc;
+
+	hdmi = dm_kunit_alloc_connector(test, adev, NULL);
+	dp = dm_kunit_alloc_connector(test, adev, NULL);
+	KUNIT_ASSERT_NOT_NULL(test, hdmi);
+	KUNIT_ASSERT_NOT_NULL(test, dp);
+	KUNIT_ASSERT_EQ(test, drm_connector_init(&adev->ddev, &hdmi->base,
+						 &dm_test_connector_funcs,
+						 DRM_MODE_CONNECTOR_HDMIA), 0);
+	KUNIT_ASSERT_EQ(test,
+			kunit_add_action_or_reset(test, dm_test_connector_cleanup, &hdmi->base), 0);
+	KUNIT_ASSERT_EQ(test, drm_connector_init(&adev->ddev, &dp->base,
+						 &dm_test_connector_funcs,
+						 DRM_MODE_CONNECTOR_DisplayPort), 0);
+	KUNIT_ASSERT_EQ(test,
+			kunit_add_action_or_reset(test, dm_test_connector_cleanup, &dp->base), 0);
+	ctx->dce_legacy_pgm = true;
+	hdmi_link->ctx = ctx;
+	hdmi_link->connector_signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	hdmi_link->link_id.id = CONNECTOR_ID_HDMI_TYPE_A;
+	hdmi_link->irq_source_hpd = DC_IRQ_SOURCE_HPD1;
+	hdmi_link->irq_source_hpd_rx = DC_IRQ_SOURCE_INVALID;
+	hdmi->dc_link = hdmi_link;
+
+	dp_link->connector_signal = SIGNAL_TYPE_DISPLAY_PORT;
+	dp_link->irq_source_hpd = DC_IRQ_SOURCE_HPD1;
+	dp_link->irq_source_hpd_rx = DC_IRQ_SOURCE_HPD1RX;
+	dp->dc_link = dp_link;
+
+	KUNIT_EXPECT_EQ(test, amdgpu_dm_register_hpd_handlers(adev), 0);
+	KUNIT_EXPECT_TRUE(test,
+			 list_is_singular(&adev->dm.irq_handler_list_low_tab[DC_IRQ_SOURCE_HPD1]));
+	KUNIT_EXPECT_TRUE(test, list_is_singular(
+			&adev->dm.irq_handler_list_low_tab[DC_IRQ_SOURCE_HPD1RX]));
+	amdgpu_dm_irq_fini(adev);
+}
+
 /**
  * dm_test_register_hpd_handlers_invalid_hpd - Test invalid HPD source fails
  * @test: The KUnit test context
@@ -4088,6 +4143,7 @@ static struct kunit_case amdgpu_dm_irq_tests[] = {
 	/* amdgpu_dm_register_hpd_handlers */
 	KUNIT_CASE(dm_test_register_hpd_handlers_empty),
 	KUNIT_CASE(dm_test_register_hpd_handlers_valid),
+	KUNIT_CASE(dm_test_register_hpd_handlers_ddc_polling),
 	KUNIT_CASE(dm_test_register_hpd_handlers_invalid_hpd),
 	KUNIT_CASE(dm_test_register_hpd_handlers_invalid_hpd_rx),
 	KUNIT_CASE(dm_test_register_hpd_handlers_dmub_outbox),

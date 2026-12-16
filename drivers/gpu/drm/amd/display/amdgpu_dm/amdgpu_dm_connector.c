@@ -52,6 +52,7 @@
 #endif
 #include "amdgpu_dm_backlight.h"
 #include "amdgpu_dm_audio.h"
+#include "amdgpu_dm_hdcp.h"
 #include "amdgpu_dm_irq.h"
 #include "amdgpu_dm_psr.h"
 #include "dm_helpers.h"
@@ -1685,6 +1686,8 @@ amdgpu_dm_connector_poll(struct amdgpu_dm_connector *aconnector, bool force)
 	struct dc_link *link = aconnector->dc_link;
 	enum dc_connection_type conn_type = dc_connection_none;
 	enum drm_connector_status status = connector_status_disconnected;
+	bool ddc_polling = dc_link_uses_ddc_polling(link);
+	bool connected;
 
 	/* When we determined the connection using DAC load detection,
 	 * do NOT poll the connector do detect disconnect because
@@ -1698,28 +1701,73 @@ amdgpu_dm_connector_poll(struct amdgpu_dm_connector *aconnector, bool force)
 
 	mutex_lock(&aconnector->hpd_lock);
 
-	if (dc_link_detect_connection_type(aconnector->dc_link, &conn_type) &&
-	    conn_type != dc_connection_none) {
+	/* A failed boot/resume EDID read can leave an incomplete local sink. */
+	if (ddc_polling && connector->status != connector_status_connected &&
+	    !aconnector->dc_sink && link->local_sink) {
+		mutex_lock(&adev->dm.dc_lock);
+		dc_sink_release(link->local_sink);
+		link->local_sink = NULL;
+		link->dpcd_sink_count = 0;
+		link->type = dc_connection_none;
+		link->link_state_valid = false;
+		mutex_unlock(&adev->dm.dc_lock);
+	}
+
+	connected = dc_link_detect_connection_type(link, &conn_type) &&
+		    conn_type != dc_connection_none;
+
+	/* A mode switch can temporarily make a connected sink's DDC unavailable. */
+	if (ddc_polling && !connected && link->local_sink &&
+	    !aconnector->ddc_poll_disconnected) {
+		aconnector->ddc_poll_disconnected = true;
+		drm_dbg_kms(dev, "[CONNECTOR:%d:%s] DDC failed, retrying on next poll\n",
+			    connector->base.id, connector->name);
+		mutex_unlock(&aconnector->hpd_lock);
+		return connector->status;
+	}
+	aconnector->ddc_poll_disconnected = false;
+
+	if (connected) {
 		mutex_lock(&adev->dm.dc_lock);
 
 		/* Only call full link detection when a sink isn't created yet,
 		 * ie. just when the display is plugged in, otherwise we risk flickering.
 		 */
 		if (link->local_sink ||
-			dc_link_detect(link, DETECT_REASON_HPD))
+		    (dc_link_detect(link, DETECT_REASON_HPD) &&
+		     (!ddc_polling || link->local_sink)))
 			status = connector_status_connected;
+		else if (ddc_polling && link->local_sink) {
+			dc_sink_release(link->local_sink);
+			link->local_sink = NULL;
+			link->dpcd_sink_count = 0;
+			link->type = dc_connection_none;
+		}
 
 		mutex_unlock(&adev->dm.dc_lock);
 	}
 
 	if (connector->status != status) {
+		if (ddc_polling && adev->dm.hdcp_workqueue) {
+			hdcp_reset_display(adev->dm.hdcp_workqueue, link->link_index);
+			to_dm_connector_state(connector->state)->update_hdcp = true;
+		}
+
 		if (status == connector_status_disconnected) {
+			if (ddc_polling)
+				mutex_lock(&adev->dm.dc_lock);
 			if (link->local_sink)
 				dc_sink_release(link->local_sink);
 
 			link->local_sink = NULL;
 			link->dpcd_sink_count = 0;
 			link->type = dc_connection_none;
+			if (ddc_polling) {
+				link->link_state_valid = false;
+				memset(&link->hdcp_caps, 0, sizeof(link->hdcp_caps));
+				link->dongle_max_pix_clk = 0;
+				mutex_unlock(&adev->dm.dc_lock);
+			}
 		}
 
 		amdgpu_dm_update_connector_after_detect(aconnector);
@@ -1798,12 +1846,12 @@ amdgpu_dm_connector_detect(struct drm_connector *connector, bool force)
 	else if (aconnector->base.force == DRM_FORCE_OFF)
 		return connector_status_disconnected;
 
-	/* Poll analog connectors and only when either
-	 * disconnected or connected to an analog display.
+	/* Poll DDC-only links and analog connectors without a digital sink.
 	 */
 	if (drm_kms_helper_is_poll_worker() &&
-		dc_connector_supports_analog(aconnector->dc_link->link_id.id) &&
-		(!aconnector->dc_sink || aconnector->dc_sink->edid_caps.analog))
+	    (dc_link_uses_ddc_polling(aconnector->dc_link) ||
+	     (dc_connector_supports_analog(aconnector->dc_link->link_id.id) &&
+	      (!aconnector->dc_sink || aconnector->dc_sink->edid_caps.analog))))
 		return amdgpu_dm_connector_poll(aconnector, force);
 
 	if (amdgpu_dm_hide_secondary_tile_from_userspace(connector))
@@ -3318,6 +3366,10 @@ void amdgpu_dm_connector_init_helper(struct amdgpu_display_manager *dm,
 	default:
 		break;
 	}
+
+	if (dc_link_uses_ddc_polling(link))
+		aconnector->base.polled =
+			DRM_CONNECTOR_POLL_CONNECT | DRM_CONNECTOR_POLL_DISCONNECT;
 
 	drm_object_attach_property(&aconnector->base.base,
 				dm->ddev->mode_config.scaling_mode_property,

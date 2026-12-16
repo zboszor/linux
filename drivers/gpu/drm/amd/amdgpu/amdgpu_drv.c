@@ -480,7 +480,7 @@ MODULE_PARM_DESC(dc, "Display Core driver (1 = enable, 0 = disable, -1 = auto (d
 module_param_named(dc, amdgpu_dc, int, 0444);
 
 MODULE_PARM_DESC(dce_legacy_pgm,
-		 "Use DCE 8.x DC pixel clock/TMDS programming tweaks: PPLL1-only, HDMI SSC, reference divider, UNIPHY and HDMI packet generator changes (0 = original DC programming (default), 1 = enabled)");
+		 "DCE 8.x legacy programming, HDMI AVI and native TMDS DDC polling (0 = off (default), 1 = on)");
 module_param_named(dce_legacy_pgm, amdgpu_dce_legacy_pgm, bool, 0444);
 
 /**

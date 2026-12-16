@@ -511,6 +511,8 @@ EXPORT_IF_KUNIT(amdgpu_dm_irq_fini);
 void amdgpu_dm_irq_suspend(struct amdgpu_device *adev)
 {
 	struct drm_device *dev = adev_to_drm(adev);
+	struct drm_connector_list_iter iter;
+	struct drm_connector *connector;
 	int src;
 	struct list_head *hnd_list_l;
 	unsigned long irq_table_flags;
@@ -550,8 +552,25 @@ void amdgpu_dm_irq_suspend(struct amdgpu_device *adev)
 
 	DM_IRQ_TABLE_UNLOCK(adev, irq_table_flags);
 
-	if (dev->mode_config.poll_enabled)
+	if (dev->mode_config.poll_enabled) {
 		drm_kms_helper_poll_disable(dev);
+
+		drm_connector_list_iter_begin(dev, &iter);
+		drm_for_each_connector_iter(connector, &iter) {
+			struct amdgpu_dm_connector *aconnector;
+
+			if (connector->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
+				continue;
+			aconnector = to_amdgpu_dm_connector(connector);
+			if (!aconnector->dc_link ||
+			    !dc_link_uses_ddc_polling(aconnector->dc_link))
+				continue;
+			mutex_lock(&aconnector->hpd_lock);
+			aconnector->ddc_poll_disconnected = false;
+			mutex_unlock(&aconnector->hpd_lock);
+		}
+		drm_connector_list_iter_end(&iter);
+	}
 }
 EXPORT_IF_KUNIT(amdgpu_dm_irq_suspend);
 
@@ -997,11 +1016,12 @@ void amdgpu_dm_hpd_init(struct amdgpu_device *adev)
 		if (!dc_link)
 			continue;
 
-		/*
-		 * Analog connectors may be hot-plugged unlike other connector
-		 * types that don't support HPD. Only poll analog connectors.
-		 */
-		use_polling |= dc_connector_supports_analog(dc_link->link_id.id);
+		/* Poll analog connectors and TMDS links using DDC-only detection. */
+		use_polling |= dc_connector_supports_analog(dc_link->link_id.id) ||
+			       dc_link_uses_ddc_polling(dc_link);
+
+		if (dc_link_uses_ddc_polling(dc_link))
+			continue;
 
 		/*
 		 * Get a base driver irq reference for hpd ints for the lifetime
@@ -1066,6 +1086,9 @@ void amdgpu_dm_hpd_fini(struct amdgpu_device *adev)
 
 		amdgpu_dm_connector = to_amdgpu_dm_connector(connector);
 		dc_link = amdgpu_dm_connector->dc_link;
+
+		if (!dc_link || dc_link_uses_ddc_polling(dc_link))
+			continue;
 
 		if (dc_link->irq_source_hpd != DC_IRQ_SOURCE_INVALID) {
 			irq_type = dc_link->irq_source_hpd - DC_IRQ_SOURCE_HPD1;
@@ -1671,6 +1694,8 @@ STATIC_IFN_KUNIT void dmub_hpd_callback(struct amdgpu_device *adev,
 
 	link_index = notify->link_index;
 	link = adev->dm.dc->links[link_index];
+	if (link && dc_link_uses_ddc_polling(link))
+		return;
 	dev = adev->dm.ddev;
 
 	drm_connector_list_iter_begin(dev, &iter);
@@ -1761,6 +1786,9 @@ int amdgpu_dm_register_hpd_handlers(struct amdgpu_device *adev)
 
 		aconnector = to_amdgpu_dm_connector(connector);
 		dc_link = aconnector->dc_link;
+
+		if (!dc_link || dc_link_uses_ddc_polling(dc_link))
+			continue;
 
 		if (dc_link->irq_source_hpd != DC_IRQ_SOURCE_INVALID) {
 			int_params.int_context = INTERRUPT_LOW_IRQ_CONTEXT;

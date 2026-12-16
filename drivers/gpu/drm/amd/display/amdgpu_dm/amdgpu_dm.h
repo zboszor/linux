@@ -904,6 +904,7 @@ struct amdgpu_dm_connector {
 	struct delayed_work hdmi_hpd_debounce_work;
 	struct dc_sink *hdmi_prev_sink;
 	bool hdmi_prev_link_state_valid;
+	bool ddc_poll_disconnected;
 
 	/* HDMI compliance automation */
 	bool hdmi_comp_auto;

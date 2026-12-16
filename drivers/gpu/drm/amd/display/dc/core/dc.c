@@ -6385,6 +6385,9 @@ static bool should_preserve_tg(struct dc *dc, struct timing_generator *tg)
 			 */
 			if (link->connector_signal == SIGNAL_TYPE_EDP)
 				return true;
+			/* DDC is not available until the DM connector is initialized. */
+			if (dc_link_uses_ddc_polling(link))
+				return true;
 			if (link->link_enc->funcs->get_hpd_state &&
 					dc->link_srv->get_hpd_state(link))
 				return true;
@@ -6437,6 +6440,11 @@ void dc_disable_dangling_timing_generators(struct dc *dc)
 	for (i = 0; i < dc->link_count; i++) {
 		struct dc_link *link = dc->links[i];
 
+		/* Preserve hardware until the DDC-only link can be probed. */
+		if (link && dc_link_uses_ddc_polling(link)) {
+			any_connected = true;
+			break;
+		}
 		if (link && link->ep_type == DISPLAY_ENDPOINT_PHY &&
 				link->link_enc && link->link_enc->funcs &&
 				link->link_enc->funcs->get_hpd_state &&

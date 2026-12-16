@@ -30,6 +30,7 @@
 #include "dc_state.h"
 #include "dc_plane.h"
 #include "dc_probe.h"
+#include "grph_object_id.h"
 #include "grph_object_defs.h"
 #include "logger_types.h"
 #include "hdcp_msg_types.h"
@@ -1993,6 +1994,15 @@ struct dc_scratch_space {
 	bool forced_psr_active;
 	enum backlight_control_type backlight_control_type;
 };
+
+static inline bool dc_link_uses_ddc_polling(const struct dc_link *link)
+{
+	return link->ctx && link->ctx->dce_legacy_pgm &&
+		link->ep_type == DISPLAY_ENDPOINT_PHY &&
+		!link->ext_enc_id.id &&
+		!dc_connector_supports_analog(link->link_id.id) &&
+		dc_is_tmds_signal(link->connector_signal);
+}
 
 struct dc {
 	struct dc_debug_options debug;

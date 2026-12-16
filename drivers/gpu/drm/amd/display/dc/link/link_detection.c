@@ -1575,6 +1575,8 @@ static bool link_detect_connection_type_analog(struct dc_link *link, enum dc_con
  */
 bool link_detect_connection_type(struct dc_link *link, enum dc_connection_type *type)
 {
+	bool connected;
+
 	if (link->connector_signal == SIGNAL_TYPE_LVDS) {
 		*type = dc_connection_single;
 		return true;
@@ -1609,7 +1611,15 @@ bool link_detect_connection_type(struct dc_link *link, enum dc_connection_type *
 	}
 
 
-	if (link_get_hpd_state(link)) {
+	if (dc_link_uses_ddc_polling(link)) {
+		connected = link_detect_ddc_probe(link);
+		DRM_DEBUG_KMS("TMDS DDC detection: link=%u connected=%d\n",
+			      link->link_index, connected);
+	} else {
+		connected = link_get_hpd_state(link);
+	}
+
+	if (connected) {
 		*type = dc_connection_single;
 		/* TODO: need to do the actual detection */
 	} else {

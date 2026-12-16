@@ -28,6 +28,7 @@
 #include "amdgpu_dm_connector.h"
 #include "amdgpu_dm_backlight.h"
 #include "include/grph_object_id.h"
+#include "inc/link_service.h"
 #include "inc/resource.h"
 #include "amdgpu_dm_kunit_test_helpers.h"
 
@@ -4424,6 +4425,131 @@ static void dm_test_detect_no_sink(struct kunit *test)
 
 /* Tests for amdgpu_dm_connector_poll() */
 
+static void dm_test_ddc_polling_policy(struct kunit *test)
+{
+	struct dc_link *link = kunit_kzalloc(test, sizeof(*link), GFP_KERNEL);
+	struct dc_context *ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
+
+	KUNIT_ASSERT_NOT_NULL(test, link);
+	KUNIT_ASSERT_NOT_NULL(test, ctx);
+	link->ctx = ctx;
+	link->connector_signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	link->link_id.id = CONNECTOR_ID_HDMI_TYPE_A;
+
+	KUNIT_EXPECT_FALSE(test, dc_link_uses_ddc_polling(link));
+	ctx->dce_legacy_pgm = true;
+	KUNIT_EXPECT_TRUE(test, dc_link_uses_ddc_polling(link));
+	link->connector_signal = SIGNAL_TYPE_DVI_SINGLE_LINK;
+	link->link_id.id = CONNECTOR_ID_SINGLE_LINK_DVID;
+	KUNIT_EXPECT_TRUE(test, dc_link_uses_ddc_polling(link));
+	link->link_id.id = CONNECTOR_ID_SINGLE_LINK_DVII;
+	KUNIT_EXPECT_FALSE(test, dc_link_uses_ddc_polling(link));
+	link->link_id.id = CONNECTOR_ID_HDMI_TYPE_A;
+	link->connector_signal = SIGNAL_TYPE_DISPLAY_PORT;
+	KUNIT_EXPECT_FALSE(test, dc_link_uses_ddc_polling(link));
+	link->connector_signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	link->ep_type = DISPLAY_ENDPOINT_USB4_DPIA;
+	KUNIT_EXPECT_FALSE(test, dc_link_uses_ddc_polling(link));
+	link->ep_type = DISPLAY_ENDPOINT_PHY;
+	link->ext_enc_id.id = 1;
+	KUNIT_EXPECT_FALSE(test, dc_link_uses_ddc_polling(link));
+}
+
+static bool dm_test_ddc_connection_type(struct dc_link *link,
+					enum dc_connection_type *type)
+{
+	bool *connected = link->priv;
+
+	*type = *connected ? dc_connection_single : dc_connection_none;
+	return true;
+}
+
+static bool dm_test_ddc_failed_edid_detect(struct dc_link *link,
+					  enum dc_detect_reason reason)
+{
+	struct dc_sink_init_data init = { .link = link };
+
+	link->local_sink = dc_sink_create(&init);
+	return false;
+}
+
+static void dm_test_ddc_poll_transient_and_unplug(struct kunit *test)
+{
+	struct dc_sink_init_data sink_init = {};
+	struct amdgpu_dm_connector *aconnector;
+	struct amdgpu_device *adev;
+	struct link_service *link_srv;
+	struct dc_context *ctx;
+	struct dc_link *link;
+	struct drm_device *drm;
+	struct device *dev;
+	struct dc *dc;
+	bool connected = false;
+
+	dev = drm_kunit_helper_alloc_device(test);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, dev);
+	drm = __drm_kunit_helper_alloc_drm_device(test, dev, sizeof(*adev),
+						  offsetof(struct amdgpu_device, ddev),
+						  DRIVER_MODESET);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, drm);
+	adev = drm_to_adev(drm);
+	mutex_init(&adev->dm.dc_lock);
+
+	aconnector = drmm_kzalloc(drm, sizeof(*aconnector), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, aconnector);
+	KUNIT_ASSERT_EQ(test, drmm_connector_init(drm, &aconnector->base,
+			&dm_test_connector_funcs, DRM_MODE_CONNECTOR_HDMIA, NULL), 0);
+	mutex_init(&aconnector->hpd_lock);
+	aconnector->base.status = connector_status_connected;
+
+	dc = kunit_kzalloc(test, sizeof(*dc), GFP_KERNEL);
+	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
+	link = kunit_kzalloc(test, sizeof(*link), GFP_KERNEL);
+	link_srv = kunit_kzalloc(test, sizeof(*link_srv), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dc);
+	KUNIT_ASSERT_NOT_NULL(test, ctx);
+	KUNIT_ASSERT_NOT_NULL(test, link);
+	KUNIT_ASSERT_NOT_NULL(test, link_srv);
+
+	link_srv->detect_connection_type = dm_test_ddc_connection_type;
+	dc->link_srv = link_srv;
+	ctx->dce_legacy_pgm = true;
+	link->dc = dc;
+	link->ctx = ctx;
+	link->priv = &connected;
+	link->connector_signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	link->link_id.id = CONNECTOR_ID_HDMI_TYPE_A;
+	link->type = dc_connection_single;
+	aconnector->dc_link = link;
+	sink_init.link = link;
+	link->local_sink = dc_sink_create(&sink_init);
+	KUNIT_ASSERT_NOT_NULL(test, link->local_sink);
+
+	KUNIT_EXPECT_EQ(test, amdgpu_dm_connector_poll(aconnector, false),
+			connector_status_connected);
+	KUNIT_EXPECT_TRUE(test, aconnector->ddc_poll_disconnected);
+
+	connected = true;
+	KUNIT_EXPECT_EQ(test, amdgpu_dm_connector_poll(aconnector, false),
+			connector_status_connected);
+	KUNIT_EXPECT_FALSE(test, aconnector->ddc_poll_disconnected);
+
+	connected = false;
+	KUNIT_EXPECT_EQ(test, amdgpu_dm_connector_poll(aconnector, false),
+			connector_status_connected);
+	KUNIT_EXPECT_EQ(test, amdgpu_dm_connector_poll(aconnector, false),
+			connector_status_disconnected);
+	KUNIT_EXPECT_PTR_EQ(test, link->local_sink, NULL);
+	KUNIT_EXPECT_EQ(test, link->type, dc_connection_none);
+
+	aconnector->base.status = connector_status_disconnected;
+	link_srv->detect_link = dm_test_ddc_failed_edid_detect;
+	connected = true;
+	KUNIT_EXPECT_EQ(test, amdgpu_dm_connector_poll(aconnector, false),
+			connector_status_disconnected);
+	KUNIT_EXPECT_PTR_EQ(test, link->local_sink, NULL);
+}
+
 /**
  * dm_test_poll_dac_load_returns_cached - Test the DAC load detection shortcut
  * @test: The KUnit test context
@@ -6035,6 +6161,8 @@ static struct kunit_case amdgpu_dm_connector_tests[] = {
 	KUNIT_CASE(dm_test_detect_sink_present),
 	KUNIT_CASE(dm_test_detect_no_sink),
 	/* amdgpu_dm_connector_poll */
+	KUNIT_CASE(dm_test_ddc_polling_policy),
+	KUNIT_CASE(dm_test_ddc_poll_transient_and_unplug),
 	KUNIT_CASE(dm_test_poll_dac_load_returns_cached),
 	/* amdgpu_dm_connector_late_register */
 	KUNIT_CASE(dm_test_late_register_non_dp_succeeds),
