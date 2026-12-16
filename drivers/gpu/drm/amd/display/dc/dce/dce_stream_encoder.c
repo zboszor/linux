@@ -652,13 +652,22 @@ static void dce110_stream_encoder_hdmi_set_stream_attribute(
 
 	/* following belongs to audio */
 	REG_UPDATE(HDMI_INFOFRAME_CONTROL0, HDMI_AUDIO_INFO_SEND, 1);
+	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
+		enc110->base.ctx->dce_legacy_pgm)
+		REG_UPDATE(HDMI_INFOFRAME_CONTROL0, HDMI_AUDIO_INFO_CONT, 1);
 
 	REG_UPDATE(AFMT_INFOFRAME_CONTROL0, AFMT_AUDIO_INFO_UPDATE, 1);
 
 	REG_UPDATE(HDMI_INFOFRAME_CONTROL1, HDMI_AUDIO_INFO_LINE,
 				VBI_LINE_0 + 2);
 
-	REG_UPDATE(HDMI_GC, HDMI_GC_AVMUTE, 0);
+	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
+	    enc110->base.ctx->dce_legacy_pgm)
+		REG_UPDATE_2(HDMI_GC,
+			HDMI_GC_AVMUTE, 0,
+			HDMI_GC_AVMUTE_CONT, 0);
+	else
+		REG_UPDATE(HDMI_GC, HDMI_GC_AVMUTE, 0);
 
 	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
 	    enc110->base.ctx->dce_legacy_pgm)
