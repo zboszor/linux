@@ -744,6 +744,12 @@ void dce110_enable_stream(struct pipe_ctx *pipe_ctx)
 	if (early_control == 0)
 		early_control = lane_count;
 
+	/* Match the legacy DCE 8.3 HDMI timing control snapshot. */
+	if (link->ctx->dce_version == DCE_VERSION_8_3 &&
+		link->ctx->dce_legacy_pgm &&
+		pipe_ctx->stream->signal == SIGNAL_TYPE_HDMI_TYPE_A)
+		early_control = 4;
+
 	tg->funcs->set_early_control(tg, early_control);
 
 	if (link->ext_enc_id.id)
