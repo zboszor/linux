@@ -1193,14 +1193,12 @@ void dce110_link_encoder_enable_tmds_output(
 
 	cntl.pixel_clock = pixel_clock;
 	cntl.color_depth = color_depth;
-
-	result = link_transmitter_control(enc110, &cntl);
-
-	/* Match the legacy TMDS display-clock mode on DCE 8.3. */
 	if (enc110->base.ctx->dce_version == DCE_VERSION_8_3 &&
 	    enc110->base.ctx->dce_legacy_pgm &&
-	    result == BP_RESULT_OK && signal == SIGNAL_TYPE_HDMI_TYPE_A)
-		REG_UPDATE(UNIPHY_PLL_CONTROL2, UNIPHY_PLL_DISPCLK_MODE, 2);
+	    signal == SIGNAL_TYPE_HDMI_TYPE_A)
+		cntl.coherent = true;
+
+	result = link_transmitter_control(enc110, &cntl);
 
 	if (result != BP_RESULT_OK) {
 		DC_LOG_ERROR("%s: Failed to execute VBIOS command table!\n",
