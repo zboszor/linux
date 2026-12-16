@@ -39,6 +39,10 @@ enum dc_status dce110_apply_ctx_to_hw(
 		struct dc *dc,
 		struct dc_state *context);
 
+#if IS_ENABLED(CONFIG_KUNIT)
+void dce110_reset_hw_ctx_wrap(struct dc *dc, struct dc_state *context);
+#endif
+
 enum dc_status dce110_apply_single_controller_ctx_to_hw(
 		struct pipe_ctx *pipe_ctx,
 		struct dc_state *context,

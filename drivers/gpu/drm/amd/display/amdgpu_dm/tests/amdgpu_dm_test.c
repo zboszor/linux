@@ -15,8 +15,12 @@
 
 #include "dc.h"
 #include "dc_stream.h"
-#include "inc/hw/stream_encoder.h"
 #include "inc/core_types.h"
+#include "inc/hw/mem_input.h"
+#include "inc/hw/stream_encoder.h"
+#include "inc/hw/timing_generator.h"
+#include "inc/link_service.h"
+#include "hwss/dce110/dce110_hwseq.h"
 #include "amd_shared.h"
 #include "amdgpu.h"
 #include "amdgpu_mode.h"
@@ -1218,7 +1222,148 @@ static void dm_test_legacy_hdmi_avmute(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, enc->calls, 3U);
 }
 
+enum dm_test_modeset_event {
+	DM_TEST_BLANK,
+	DM_TEST_BLANK_COMPLETE,
+	DM_TEST_LINK_OFF,
+	DM_TEST_CRTC_OFF,
+};
+
+struct dm_test_modeset_tg {
+	struct timing_generator base;
+	enum dm_test_modeset_event events[4];
+	unsigned int count;
+};
+
+static void dm_test_modeset_record(struct timing_generator *tg,
+				  enum dm_test_modeset_event event)
+{
+	struct dm_test_modeset_tg *mock = container_of(tg, struct dm_test_modeset_tg, base);
+
+	if (mock->count < ARRAY_SIZE(mock->events))
+		mock->events[mock->count] = event;
+	mock->count++;
+}
+
+static void dm_test_modeset_blank(struct timing_generator *tg, bool blank)
+{
+	if (blank)
+		dm_test_modeset_record(tg, DM_TEST_BLANK);
+}
+
+static bool dm_test_modeset_is_blanked(struct timing_generator *tg)
+{
+	dm_test_modeset_record(tg, DM_TEST_BLANK_COMPLETE);
+	return true;
+}
+
+static bool dm_test_modeset_disable_crtc(struct timing_generator *tg)
+{
+	dm_test_modeset_record(tg, DM_TEST_CRTC_OFF);
+	return true;
+}
+
+static enum dc_status dm_test_modeset_link_off(struct pipe_ctx *pipe)
+{
+	dm_test_modeset_record(pipe->stream_res.tg, DM_TEST_LINK_OFF);
+	return DC_DPMS_SUCCESS;
+}
+
+static void dm_test_modeset_free_mem(struct mem_input *mi, uint32_t paths_num)
+{
+}
+
+static void dm_test_modeset_disable_plane(struct dc *dc, struct dc_state *state,
+					  struct pipe_ctx *pipe)
+{
+}
+
+static const struct timing_generator_funcs dm_test_modeset_tg_funcs = {
+	.set_blank = dm_test_modeset_blank,
+	.is_blanked = dm_test_modeset_is_blanked,
+	.disable_crtc = dm_test_modeset_disable_crtc,
+};
+
+static const struct mem_input_funcs dm_test_modeset_mi_funcs = {
+	.free_mem_input = dm_test_modeset_free_mem,
+};
+
+static void dm_test_legacy_hdmi_modeset_order(struct kunit *test)
+{
+	struct dm_test_modeset_tg *tg;
+	struct dc_stream_state *old_stream, *new_stream;
+	struct dc_state *old_state, *new_state;
+	struct dc_link *link, *other_link;
+	struct pipe_ctx *old_pipe, *new_pipe;
+	struct link_service *link_srv;
+	struct mem_input *mi;
+	struct dc_sink *sink;
+	struct dc *dc;
+	int i;
+
+	dc = dm_kunit_alloc_dc_with_ctx(test);
+	old_state = dm_kunit_alloc_dc_state(test);
+	new_state = dm_kunit_alloc_dc_state(test);
+	old_stream = kunit_kzalloc(test, sizeof(*old_stream), GFP_KERNEL);
+	new_stream = kunit_kzalloc(test, sizeof(*new_stream), GFP_KERNEL);
+	link = kunit_kzalloc(test, sizeof(*link), GFP_KERNEL);
+	other_link = kunit_kzalloc(test, sizeof(*other_link), GFP_KERNEL);
+	sink = kunit_kzalloc(test, sizeof(*sink), GFP_KERNEL);
+	tg = kunit_kzalloc(test, sizeof(*tg), GFP_KERNEL);
+	mi = kunit_kzalloc(test, sizeof(*mi), GFP_KERNEL);
+	link_srv = kunit_kzalloc(test, sizeof(*link_srv), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dc);
+	KUNIT_ASSERT_NOT_NULL(test, old_state);
+	KUNIT_ASSERT_NOT_NULL(test, new_state);
+	KUNIT_ASSERT_NOT_NULL(test, old_stream);
+	KUNIT_ASSERT_NOT_NULL(test, new_stream);
+	KUNIT_ASSERT_NOT_NULL(test, link);
+	KUNIT_ASSERT_NOT_NULL(test, other_link);
+	KUNIT_ASSERT_NOT_NULL(test, sink);
+	KUNIT_ASSERT_NOT_NULL(test, tg);
+	KUNIT_ASSERT_NOT_NULL(test, mi);
+	KUNIT_ASSERT_NOT_NULL(test, link_srv);
+
+	dc->current_state = old_state;
+	dc->link_srv = link_srv;
+	dc->hwss.disable_plane = dm_test_modeset_disable_plane;
+	dc->ctx->dce_version = DCE_VERSION_8_3;
+	link_srv->set_dpms_off = dm_test_modeset_link_off;
+	tg->base.funcs = &dm_test_modeset_tg_funcs;
+	mi->funcs = &dm_test_modeset_mi_funcs;
+	old_pipe = &old_state->res_ctx.pipe_ctx[0];
+	new_pipe = &new_state->res_ctx.pipe_ctx[0];
+	old_pipe->stream_res.tg = &tg->base;
+	old_pipe->plane_res.mi = mi;
+	new_pipe->stream_res.tg = &tg->base;
+	old_stream->signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	new_stream->signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	old_stream->link = link;
+	new_stream->sink = sink;
+
+	for (i = 0; i < 5; i++) {
+		tg->count = 0;
+		old_pipe->stream = old_stream;
+		new_pipe->stream = i == 3 ? NULL : new_stream;
+		new_stream->link = i == 2 ? other_link : link;
+		old_stream->dpms_off = i == 4;
+		dc->ctx->dce_legacy_pgm = i != 1;
+
+		dce110_reset_hw_ctx_wrap(dc, new_state);
+
+		KUNIT_ASSERT_EQ(test, tg->count, 4U);
+		KUNIT_EXPECT_EQ(test, tg->events[0], i == 0 ? DM_TEST_BLANK : DM_TEST_LINK_OFF);
+		KUNIT_EXPECT_EQ(test, tg->events[1],
+				i == 0 ? DM_TEST_BLANK_COMPLETE : DM_TEST_BLANK);
+		KUNIT_EXPECT_EQ(test, tg->events[2],
+				i == 0 ? DM_TEST_LINK_OFF : DM_TEST_BLANK_COMPLETE);
+		KUNIT_EXPECT_EQ(test, tg->events[3], DM_TEST_CRTC_OFF);
+	}
+}
+
 static struct kunit_case amdgpu_dm_tests[] = {
+	KUNIT_CASE(dm_test_legacy_hdmi_modeset_order),
+	KUNIT_CASE(dm_test_legacy_hdmi_avmute),
 	/* Simple DM callbacks */
 	KUNIT_CASE(dm_test_is_idle),
 	KUNIT_CASE(dm_test_wait_for_idle),
@@ -1285,7 +1430,6 @@ static struct kunit_case amdgpu_dm_tests[] = {
 	KUNIT_CASE(dm_test_apply_delay_null_sink),
 	KUNIT_CASE(dm_test_apply_delay_zero_wait),
 	KUNIT_CASE(dm_test_apply_delay_nonzero_wait),
-	KUNIT_CASE(dm_test_legacy_hdmi_avmute),
 	{}
 };
 

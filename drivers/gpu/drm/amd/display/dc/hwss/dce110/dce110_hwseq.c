@@ -2464,7 +2464,16 @@ void enable_fbc(
 	}
 }
 
-static void dce110_reset_hw_ctx_wrap(
+static void dce110_blank_crtc(struct timing_generator *tg)
+{
+	tg->funcs->set_blank(tg, true);
+	if (!hwss_wait_for_blank_complete(tg)) {
+		dm_error("DC: failed to blank crtc!\n");
+		BREAK_TO_DEBUGGER();
+	}
+}
+
+VISIBLE_IF_KUNIT void dce110_reset_hw_ctx_wrap(
 		struct dc *dc,
 		struct dc_state *context)
 {
@@ -2489,6 +2498,21 @@ static void dce110_reset_hw_ctx_wrap(
 		if (!pipe_ctx->stream ||
 				pipe_need_reprogram(pipe_ctx_old, pipe_ctx)) {
 			struct clock_source *old_clk = pipe_ctx_old->clock_source;
+			bool blank_before_link_off =
+				dc->ctx->dce_version == DCE_VERSION_8_3 &&
+				dc->ctx->dce_legacy_pgm &&
+				pipe_ctx->stream && !pipe_ctx->stream->dpms_off &&
+				!pipe_ctx_old->stream->dpms_off &&
+				pipe_ctx_old->stream->signal == SIGNAL_TYPE_HDMI_TYPE_A &&
+				pipe_ctx->stream->signal == SIGNAL_TYPE_HDMI_TYPE_A &&
+				pipe_ctx_old->stream->link == pipe_ctx->stream->link &&
+				pipe_ctx_old->stream_res.tg == pipe_ctx->stream_res.tg;
+
+			if (blank_before_link_off) {
+				DRM_DEBUG_KMS("DCE 8.3 legacy HDMI: blank CRTC before link off\n");
+				dce110_blank_crtc(pipe_ctx_old->stream_res.tg);
+				DRM_DEBUG_KMS("DCE 8.3 legacy HDMI: CRTC blank wait complete\n");
+			}
 
 			/* Disable if new stream is null. O/w, if stream is
 			 * disabled already, no need to disable again.
@@ -2513,11 +2537,8 @@ static void dce110_reset_hw_ctx_wrap(
 				}
 			}
 
-			pipe_ctx_old->stream_res.tg->funcs->set_blank(pipe_ctx_old->stream_res.tg, true);
-			if (!hwss_wait_for_blank_complete(pipe_ctx_old->stream_res.tg)) {
-				dm_error("DC: failed to blank crtc!\n");
-				BREAK_TO_DEBUGGER();
-			}
+			if (!blank_before_link_off)
+				dce110_blank_crtc(pipe_ctx_old->stream_res.tg);
 			pipe_ctx_old->stream_res.tg->funcs->disable_crtc(pipe_ctx_old->stream_res.tg);
 			if (dc_is_tmds_signal(pipe_ctx_old->stream->signal))
 				pipe_ctx_old->stream->link->phy_state.symclk_ref_cnts.otg = 0;
@@ -2535,6 +2556,7 @@ static void dce110_reset_hw_ctx_wrap(
 		}
 	}
 }
+EXPORT_IF_KUNIT(dce110_reset_hw_ctx_wrap);
 
 static void dce110_setup_audio_dto(
 		struct dc *dc,
