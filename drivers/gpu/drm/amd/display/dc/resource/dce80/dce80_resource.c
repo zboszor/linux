@@ -1406,8 +1406,8 @@ static bool dce83_construct(
 
 		if (ctx->dce_legacy_pgm) {
 			pool->base.clock_sources[0] =
-				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1,
-							  &clk_src_regs[0], false);
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
+							  &clk_src_regs[1], false);
 			pool->base.clk_src_count = 1;
 		} else {
 			pool->base.clock_sources[0] =
@@ -1424,12 +1424,8 @@ static bool dce83_construct(
 				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL1, &clk_src_regs[0], true);
 
 		pool->base.clock_sources[0] =
-				dce80_clock_source_create(ctx, bp,
-					ctx->dce_legacy_pgm ?
-					CLOCK_SOURCE_ID_PLL1 : CLOCK_SOURCE_ID_PLL2,
-					ctx->dce_legacy_pgm ?
-					&clk_src_regs[0] : &clk_src_regs[1],
-					false);
+				dce80_clock_source_create(ctx, bp, CLOCK_SOURCE_ID_PLL2,
+							  &clk_src_regs[1], false);
 		pool->base.clk_src_count = 1;
 	}
 
