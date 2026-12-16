@@ -893,6 +893,7 @@ STATIC_IFN_KUNIT void fill_stream_properties_from_drm_display_mode(
 	struct amdgpu_dm_connector *aconnector = NULL;
 	struct hdmi_vendor_infoframe hv_frame;
 	struct hdmi_avi_infoframe avi_frame;
+	ssize_t avi_err = -EINVAL;
 	ssize_t err;
 
 	if (connector->connector_type != DRM_MODE_CONNECTOR_WRITEBACK)
@@ -939,6 +940,7 @@ STATIC_IFN_KUNIT void fill_stream_properties_from_drm_display_mode(
 		err = drm_hdmi_avi_infoframe_from_display_mode(&avi_frame,
 							       (struct drm_connector *)connector,
 							       mode_in);
+		avi_err = err;
 		if (err < 0)
 			drm_warn_once(connector->dev, "Failed to setup avi infoframe on connector %s: %zd\n",
 				      connector->name, err);
@@ -992,6 +994,22 @@ STATIC_IFN_KUNIT void fill_stream_properties_from_drm_display_mode(
 	stream->output_color_space = amdgpu_dm_get_output_color_space(timing_out, connector_state,
 								      stream->signal);
 	stream->content_type = get_output_content_type(connector_state);
+
+	if (avi_err == 0 && stream->ctx && stream->ctx->dce_legacy_pgm) {
+		u8 buffer[HDMI_INFOFRAME_HEADER_SIZE + HDMI_AVI_INFOFRAME_SIZE];
+
+		err = hdmi_avi_infoframe_pack(&avi_frame, buffer, sizeof(buffer));
+		if (err < 0) {
+			drm_warn(connector->dev, "Failed to pack legacy AVI infoframe on %s: %zd\n",
+				 connector->name, err);
+		} else {
+			stream->avi_infopacket.hb0 = buffer[0];
+			stream->avi_infopacket.hb1 = buffer[1];
+			stream->avi_infopacket.hb2 = buffer[2];
+			memcpy(stream->avi_infopacket.sb, buffer + 3, err - 3);
+			stream->avi_infopacket.valid = true;
+		}
+	}
 }
 EXPORT_IF_KUNIT(fill_stream_properties_from_drm_display_mode);
 
@@ -2661,6 +2679,16 @@ amdgpu_dm_connector_atomic_check(struct drm_connector *conn,
 	}
 
 	if (new_con_state->content_type != old_con_state->content_type) {
+		new_crtc_state = drm_atomic_get_crtc_state(state, crtc);
+		if (IS_ERR(new_crtc_state))
+			return PTR_ERR(new_crtc_state);
+
+		new_crtc_state->mode_changed = true;
+	}
+
+	if (new_con_state->hdmi.broadcast_rgb != old_con_state->hdmi.broadcast_rgb &&
+	    aconn->dc_link && aconn->dc_link->ctx &&
+	    aconn->dc_link->ctx->dce_legacy_pgm) {
 		new_crtc_state = drm_atomic_get_crtc_state(state, crtc);
 		if (IS_ERR(new_crtc_state))
 			return PTR_ERR(new_crtc_state);

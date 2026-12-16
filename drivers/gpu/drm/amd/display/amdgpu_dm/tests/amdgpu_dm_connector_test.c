@@ -3870,6 +3870,92 @@ static void dm_test_fill_stream_content_type(struct kunit *test)
 			(int)DISPLAY_CONTENT_TYPE_GRAPHICS);
 }
 
+static void dm_test_fill_stream_legacy_avi(struct kunit *test)
+{
+	struct dm_test_fill_ctx *ctx = dm_test_fill_ctx_alloc(test);
+	struct dc_context *dc_ctx;
+	struct dc_info_packet *packet = &ctx->stream->avi_infopacket;
+	unsigned int i;
+	u8 checksum;
+
+	dc_ctx = kunit_kzalloc(test, sizeof(*dc_ctx), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dc_ctx);
+	dc_ctx->dce_legacy_pgm = true;
+	ctx->stream->ctx = dc_ctx;
+	ctx->stream->signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	ctx->aconnector->base.display_info.is_hdmi = true;
+	ctx->mode->clock = 148500;
+	ctx->mode->hdisplay = 1920;
+	ctx->mode->hsync_start = 2008;
+	ctx->mode->hsync_end = 2052;
+	ctx->mode->htotal = 2200;
+	ctx->mode->vdisplay = 1080;
+	ctx->mode->vsync_start = 1084;
+	ctx->mode->vsync_end = 1089;
+	ctx->mode->vtotal = 1125;
+	ctx->mode->flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC;
+	ctx->mode->picture_aspect_ratio = HDMI_PICTURE_ASPECT_16_9;
+	drm_mode_set_crtcinfo(ctx->mode, 0);
+
+	fill_stream_properties_from_drm_display_mode(ctx->stream, ctx->mode,
+		&ctx->aconnector->base, ctx->conn_state, NULL, 8,
+		PIXEL_ENCODING_RGB, true);
+
+	KUNIT_ASSERT_TRUE(test, packet->valid);
+	KUNIT_EXPECT_EQ(test, packet->hb0, (u8)HDMI_INFOFRAME_TYPE_AVI);
+	KUNIT_EXPECT_EQ(test, packet->sb[0], (u8)0x25);
+	KUNIT_EXPECT_EQ(test, packet->sb[1], (u8)0x12);
+	KUNIT_EXPECT_EQ(test, packet->sb[2], (u8)0x28);
+	KUNIT_EXPECT_EQ(test, packet->sb[3] & 0x8c, (u8)0);
+	KUNIT_EXPECT_EQ(test, packet->sb[4], (u8)16);
+	checksum = packet->hb0 + packet->hb1 + packet->hb2;
+	for (i = 0; i <= HDMI_AVI_INFOFRAME_SIZE; i++)
+		checksum += packet->sb[i];
+	KUNIT_EXPECT_EQ(test, checksum, (u8)0);
+
+	packet->valid = false;
+	dc_ctx->dce_legacy_pgm = false;
+	fill_stream_properties_from_drm_display_mode(ctx->stream, ctx->mode,
+		&ctx->aconnector->base, ctx->conn_state, NULL, 8,
+		PIXEL_ENCODING_RGB, true);
+	KUNIT_EXPECT_FALSE(test, packet->valid);
+
+	dc_ctx->dce_legacy_pgm = true;
+	ctx->conn_state->hdmi.broadcast_rgb = DRM_HDMI_BROADCAST_RGB_FULL;
+	ctx->conn_state->content_type = DRM_MODE_CONTENT_TYPE_GAME;
+	ctx->conn_state->colorspace = DRM_MODE_COLORIMETRY_BT2020_YCC;
+	ctx->conn_state->hdr_output_metadata =
+		kunit_kzalloc(test, sizeof(*ctx->conn_state->hdr_output_metadata), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, ctx->conn_state->hdr_output_metadata);
+	ctx->aconnector->base.display_info.bpc = 12;
+	ctx->aconnector->base.display_info.max_tmds_clock = 600000;
+	fill_stream_properties_from_drm_display_mode(ctx->stream, ctx->mode,
+		&ctx->aconnector->base, ctx->conn_state, NULL, 10,
+		PIXEL_ENCODING_YCBCR444, true);
+	KUNIT_EXPECT_TRUE(test, packet->valid);
+
+	packet->valid = false;
+	ctx->stream->signal = SIGNAL_TYPE_HDMI_FRL;
+	fill_stream_properties_from_drm_display_mode(ctx->stream, ctx->mode,
+		&ctx->aconnector->base, ctx->conn_state, NULL, 8,
+		PIXEL_ENCODING_RGB, true);
+	KUNIT_EXPECT_TRUE(test, packet->valid);
+
+	packet->valid = false;
+	ctx->stream->signal = SIGNAL_TYPE_DISPLAY_PORT;
+	fill_stream_properties_from_drm_display_mode(ctx->stream, ctx->mode,
+		&ctx->aconnector->base, ctx->conn_state, NULL, 8,
+		PIXEL_ENCODING_RGB, true);
+	KUNIT_EXPECT_FALSE(test, packet->valid);
+
+	ctx->stream->signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	ctx->mode->picture_aspect_ratio = HDMI_PICTURE_ASPECT_64_27;
+	fill_stream_properties_from_drm_display_mode(ctx->stream, ctx->mode,
+		&ctx->aconnector->base, ctx->conn_state, NULL, 8,
+		PIXEL_ENCODING_RGB, true);
+	KUNIT_EXPECT_FALSE(test, packet->valid);
+}
+
 /**
  * dm_test_fill_stream_aspect_ratio - Test aspect ratio mapped from the mode
  * @test: The KUnit test context
@@ -5927,6 +6013,7 @@ static struct kunit_case amdgpu_dm_connector_tests[] = {
 	KUNIT_CASE(dm_test_fill_stream_timing_from_crtc),
 	KUNIT_CASE(dm_test_fill_stream_color_depth_requested_bpc),
 	KUNIT_CASE(dm_test_fill_stream_content_type),
+	KUNIT_CASE(dm_test_fill_stream_legacy_avi),
 	KUNIT_CASE(dm_test_fill_stream_aspect_ratio),
 	KUNIT_CASE(dm_test_fill_stream_encoding_from_caller_ycbcr420),
 	KUNIT_CASE(dm_test_fill_stream_encoding_from_caller_ycbcr422),
