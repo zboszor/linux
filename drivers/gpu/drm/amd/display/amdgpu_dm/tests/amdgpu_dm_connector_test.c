@@ -28,6 +28,7 @@
 #include "amdgpu_dm_connector.h"
 #include "amdgpu_dm_backlight.h"
 #include "include/grph_object_id.h"
+#include "inc/resource.h"
 #include "amdgpu_dm_kunit_test_helpers.h"
 
 /* Tests for get_subconnector_type() */
@@ -3962,8 +3963,8 @@ static void dm_test_fill_stream_non_hdmi_ep_keeps_depth(struct kunit *test)
 /*
  * Build the inputs for create_stream_for_sink(). The connector is registered
  * against a real kunit drm_device so that to_amdgpu_dm_connector() and the drm
- * debug helpers resolve. The DC link carries a zeroed dc_context so that
- * dc_create_stream_for_sink() can allocate and construct a stream.
+ * debug helpers resolve. The DC link carries a dc_context and resource caps
+ * so that create_stream_for_sink() can construct a stream.
  *
  * By default no dc_sink is attached, so create_stream_for_sink() builds a fake
  * VIRTUAL sink. The VIRTUAL signal keeps the DSC, audio and DP/HDMI infoframe
@@ -3973,6 +3974,7 @@ struct dm_test_stream_ctx {
 	struct drm_device *drm;
 	struct amdgpu_dm_connector *aconnector;
 	struct dc_context *dc_ctx;
+	struct resource_caps *res_cap;
 	struct dc_link *link;
 	struct dm_connector_state *dm_state;
 	struct drm_display_mode *mode;
@@ -3982,6 +3984,8 @@ static struct dm_test_stream_ctx *dm_test_stream_ctx_alloc(struct kunit *test)
 {
 	struct dm_test_stream_ctx *ctx;
 	struct device *dev;
+	struct resource_pool *pool;
+	struct dc *dc;
 
 	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, ctx);
@@ -4003,6 +4007,16 @@ static struct dm_test_stream_ctx *dm_test_stream_ctx_alloc(struct kunit *test)
 
 	ctx->dc_ctx = kunit_kzalloc(test, sizeof(*ctx->dc_ctx), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, ctx->dc_ctx);
+
+	dc = kunit_kzalloc(test, sizeof(*dc), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dc);
+	pool = kunit_kzalloc(test, sizeof(*pool), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, pool);
+	ctx->res_cap = kunit_kzalloc(test, sizeof(*ctx->res_cap), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, ctx->res_cap);
+	ctx->dc_ctx->dc = dc;
+	dc->res_pool = pool;
+	pool->res_cap = ctx->res_cap;
 
 	ctx->link = kunit_kzalloc(test, sizeof(*ctx->link), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, ctx->link);
@@ -4131,6 +4145,60 @@ static void dm_test_create_stream_existing_sink(struct kunit *test)
 
 	dc_stream_release(stream);
 	dc_sink_release(sink);
+}
+
+static void dm_test_create_stream_low_rate_scrambling(struct kunit *test)
+{
+	struct dm_test_stream_ctx *ctx = dm_test_stream_ctx_alloc(test);
+	struct dc_stream_state *stream;
+	static const struct {
+		enum dce_version version;
+		bool no_scrambling;
+		bool advertised;
+		bool expected;
+	} cases[] = {
+		{ DCE_VERSION_8_3, true, true, false },
+		{ DCE_VERSION_8_3, true, false, false },
+		{ DCE_VERSION_8_3, false, true, true },
+		{ DCE_VERSION_11_0, true, true, false },
+		{ DCE_VERSION_11_0, false, true, true },
+		{ DCE_VERSION_11_0, false, false, false },
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(cases); i++) {
+		ctx->dc_ctx->dce_version = cases[i].version;
+		ctx->res_cap->no_scrambling = cases[i].no_scrambling;
+		ctx->aconnector->base.display_info.hdmi.scdc.scrambling.low_rates =
+			cases[i].advertised;
+		stream = create_stream_for_sink(&ctx->aconnector->base, ctx->mode,
+						ctx->dm_state, NULL, 8,
+						PIXEL_ENCODING_RGB, false);
+		KUNIT_ASSERT_NOT_NULL(test, stream);
+		KUNIT_EXPECT_EQ(test, (bool)stream->timing.flags.LTE_340MCSC_SCRAMBLE,
+				cases[i].expected);
+		dc_stream_release(stream);
+	}
+}
+
+static void dm_test_create_stream_low_rate_scrambling_timing_override(struct kunit *test)
+{
+	struct dm_test_stream_ctx *ctx = dm_test_stream_ctx_alloc(test);
+	struct dc_stream_state *stream;
+
+	ctx->dc_ctx->dce_version = DCE_VERSION_8_3;
+	ctx->res_cap->no_scrambling = true;
+	ctx->aconnector->timing_requested =
+		kunit_kzalloc(test, sizeof(*ctx->aconnector->timing_requested), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, ctx->aconnector->timing_requested);
+	ctx->aconnector->timing_requested->flags.LTE_340MCSC_SCRAMBLE = 1;
+	ctx->aconnector->timing_changed = true;
+
+	stream = create_stream_for_sink(&ctx->aconnector->base, ctx->mode,
+					ctx->dm_state, NULL, 8, PIXEL_ENCODING_RGB, false);
+	KUNIT_ASSERT_NOT_NULL(test, stream);
+	KUNIT_EXPECT_TRUE(test, stream->timing.flags.LTE_340MCSC_SCRAMBLE);
+	dc_stream_release(stream);
 }
 
 /* Tests for amdgpu_dm_connector_detect() */
@@ -5831,6 +5899,8 @@ static struct kunit_case amdgpu_dm_connector_tests[] = {
 	KUNIT_CASE(dm_test_create_stream_virtual_signal),
 	KUNIT_CASE(dm_test_create_stream_scaling_src),
 	KUNIT_CASE(dm_test_create_stream_existing_sink),
+	KUNIT_CASE(dm_test_create_stream_low_rate_scrambling),
+	KUNIT_CASE(dm_test_create_stream_low_rate_scrambling_timing_override),
 	/* amdgpu_dm_connector_detect */
 	KUNIT_CASE(dm_test_detect_force_on),
 	KUNIT_CASE(dm_test_detect_force_on_digital),
