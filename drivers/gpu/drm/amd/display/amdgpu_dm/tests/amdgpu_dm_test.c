@@ -14,6 +14,8 @@
 #include <drm/drm_writeback.h>
 
 #include "dc.h"
+#include "dc_stream.h"
+#include "inc/hw/stream_encoder.h"
 #include "inc/core_types.h"
 #include "amd_shared.h"
 #include "amdgpu.h"
@@ -1150,6 +1152,72 @@ static void dm_test_apply_delay_nonzero_wait(struct kunit *test)
 	amdgpu_dm_apply_delay_after_dpcd_poweroff(adev, sink);
 }
 
+struct dm_test_avmute_encoder {
+	struct stream_encoder base;
+	unsigned int calls;
+	bool enabled;
+};
+
+static void dm_test_set_avmute(struct stream_encoder *enc, bool enable)
+{
+	struct dm_test_avmute_encoder *test_enc =
+		container_of(enc, struct dm_test_avmute_encoder, base);
+
+	test_enc->calls++;
+	test_enc->enabled = enable;
+}
+
+static const struct stream_encoder_funcs dm_test_avmute_funcs = {
+	.set_avmute = dm_test_set_avmute,
+};
+
+static void dm_test_legacy_hdmi_avmute(struct kunit *test)
+{
+	struct dm_test_avmute_encoder *enc;
+	struct dc_stream_state *stream;
+	struct dc_context *ctx;
+	struct pipe_ctx *pipe;
+	struct dc *dc;
+
+	enc = kunit_kzalloc(test, sizeof(*enc), GFP_KERNEL);
+	stream = kunit_kzalloc(test, sizeof(*stream), GFP_KERNEL);
+	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
+	pipe = kunit_kzalloc(test, sizeof(*pipe), GFP_KERNEL);
+	dc = kunit_kzalloc(test, sizeof(*dc), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, enc);
+	KUNIT_ASSERT_NOT_NULL(test, stream);
+	KUNIT_ASSERT_NOT_NULL(test, ctx);
+	KUNIT_ASSERT_NOT_NULL(test, pipe);
+	KUNIT_ASSERT_NOT_NULL(test, dc);
+
+	enc->base.funcs = &dm_test_avmute_funcs;
+	pipe->stream_res.stream_enc = &enc->base;
+	pipe->stream = stream;
+	stream->ctx = ctx;
+	stream->signal = SIGNAL_TYPE_HDMI_TYPE_A;
+	ctx->dc = dc;
+	dc->ctx = ctx;
+	ctx->dce_version = DCE_VERSION_8_3;
+	ctx->dce_legacy_pgm = true;
+
+	dce110_set_avmute(pipe, true);
+	dce110_set_avmute(pipe, false);
+	KUNIT_EXPECT_EQ(test, enc->calls, 0U);
+
+	ctx->dce_legacy_pgm = false;
+	dce110_set_avmute(pipe, true);
+	KUNIT_EXPECT_EQ(test, enc->calls, 1U);
+	KUNIT_EXPECT_TRUE(test, enc->enabled);
+	dce110_set_avmute(pipe, false);
+	KUNIT_EXPECT_EQ(test, enc->calls, 2U);
+	KUNIT_EXPECT_FALSE(test, enc->enabled);
+
+	ctx->dce_legacy_pgm = true;
+	ctx->dce_version = DCE_VERSION_11_0;
+	dce110_set_avmute(pipe, true);
+	KUNIT_EXPECT_EQ(test, enc->calls, 3U);
+}
+
 static struct kunit_case amdgpu_dm_tests[] = {
 	/* Simple DM callbacks */
 	KUNIT_CASE(dm_test_is_idle),
@@ -1217,6 +1285,7 @@ static struct kunit_case amdgpu_dm_tests[] = {
 	KUNIT_CASE(dm_test_apply_delay_null_sink),
 	KUNIT_CASE(dm_test_apply_delay_zero_wait),
 	KUNIT_CASE(dm_test_apply_delay_nonzero_wait),
+	KUNIT_CASE(dm_test_legacy_hdmi_avmute),
 	{}
 };
 

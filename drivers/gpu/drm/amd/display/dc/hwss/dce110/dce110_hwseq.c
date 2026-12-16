@@ -23,6 +23,8 @@
  *
  */
 
+#include <kunit/visibility.h>
+
 #include "dm_services.h"
 #include "dc.h"
 #include "dc_bios_types.h"
@@ -1350,6 +1352,12 @@ void dce110_set_avmute(struct pipe_ctx *pipe_ctx, bool enable)
 
 	if (dc_is_hdmi_signal(pipe_ctx->stream->signal)) {
 		dc = pipe_ctx->stream->ctx->dc;
+		if (dc->ctx->dce_version == DCE_VERSION_8_3 &&
+		    dc->ctx->dce_legacy_pgm &&
+		    pipe_ctx->stream->signal == SIGNAL_TYPE_HDMI_TYPE_A) {
+			DRM_DEBUG_KMS("DCE 8.3 legacy HDMI: skipping AVMUTE=%d\n", enable);
+			return;
+		}
 		pipe_ctx->stream_res.stream_enc->funcs->set_avmute(pipe_ctx->stream_res.stream_enc, enable);
 
 		/* Wait three frames for AVMUTE to propagate. DCE 8.3 also waits
@@ -1370,6 +1378,7 @@ void dce110_set_avmute(struct pipe_ctx *pipe_ctx, bool enable)
 		}
 	}
 }
+EXPORT_IF_KUNIT(dce110_set_avmute);
 
 enum audio_dto_source translate_to_dto_source(enum controller_id crtc_id)
 {
